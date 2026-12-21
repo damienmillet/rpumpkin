@@ -65,7 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          LABELS=$(gh pr view "${{ github.event.pull_request.number }}" --json labels --jq '[.labels[].name] | join(",")')
+          LABELS=$(gh api repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }} --jq '[.labels[].name] | join(",")')
           echo "Labels de la PR : $LABELS"
           FOUND=0
           IFS=',' read -ra ARR <<< "$LABELS"

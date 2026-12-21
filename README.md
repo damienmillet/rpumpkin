@@ -177,17 +177,17 @@ The whole publication flow is automated with three workflows:
 
 | Step | Workflow | Trigger |
 |------|----------|---------|
-| PR validation | `.github/workflows/ci.yml` | every push / PR on `main` |
+| PR validation | `.github/workflows/ci.yml` | every pull request |
 | Release PR | `.github/workflows/release-please.yml` | every push on `main` (conventional commits) |
 | Release + Market publish | `.github/workflows/release.yml` | every `v*` tag (created by release-please on merge) |
 
 ### 1. PR validation (`ci.yml`)
 
-On every PR and push to `main`:
+On every pull request. A per-PR concurrency group cancels obsolete runs when new commits are pushed:
 
 - `check` job: `cargo fmt --check`, `cargo clippy --release -- -D warnings`, WASM build (`wasm32-wasip2`) + binary check.
 - `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.2.2+26.3-26.60`, `0.2.1+26.3-26.51`).
-- `labels` job (PR only): the PR must carry at least one type label (`bug`, `enhancement`, `documentation`, `release`, `ci`, `chore`).
+- `labels` job: the PR must carry at least one type label (`bug`, `enhancement`, `documentation`, `release`, `ci`, `chore`).
 - `docs` job: the `<!-- rpumpkin-version: ... -->` marker in `README.md` must match the `version` in `Cargo.toml`.
 
 Pull requests start from `.github/PULL_REQUEST_TEMPLATE.md`; merging to `main` requires the CI to be green (branch protection).

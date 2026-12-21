@@ -178,8 +178,8 @@ The whole publication flow is automated with three workflows:
 | Step | Workflow | Trigger |
 |------|----------|---------|
 | PR validation | `.github/workflows/ci.yml` | every push / PR on `main` |
-| Version bump | `.github/workflows/version.yml` | manual — `Actions > Version > Run workflow` |
-| Release + Market publish | `.github/workflows/release.yml` | every `v*` tag (pushed automatically by the Version workflow) |
+| Release PR | `.github/workflows/release-please.yml` | every push on `main` (conventional commits) |
+| Release + Market publish | `.github/workflows/release.yml` | every `v*` tag (created by release-please on merge) |
 
 ### 1. PR validation (`ci.yml`)
 
@@ -192,25 +192,29 @@ On every PR and push to `main`:
 
 Pull requests start from `.github/PULL_REQUEST_TEMPLATE.md`; merging to `main` requires the CI to be green (branch protection).
 
-### 2. Version bump (`version.yml`)
+### 2. Release PR (`release-please.yml`)
 
-Run it manually: `Actions > Version > Run workflow`, then choose `bump` (patch/minor/major), `track` (stable/alpha/beta) and optional custom `notes`. It:
+On every push to `main`, [release-please](https://github.com/googleapis/release-please) analyzes the commits since the last release. Commits **must** follow the [Conventional Commits](https://www.conventionalcommits.org/) format (`feat:`, `fix:`, `chore:`, `ci:`, `docs:`, `perf:`, `refactor:`) — the commit type determines the SemVer bump (`feat:` → minor, `fix:` → patch, `feat!:` → major).
 
-1. computes the next version from `Cargo.toml` and refuses to run if the tag already exists (no double release),
-2. updates `Cargo.toml`, the `rpumpkin-version` marker in `README.md`, and prepends a new section to `CHANGELOG.md` (generated from the commits since the last tag, or from `notes`),
-3. commits (`Version X.Y.Z`), creates the tag `vX.Y.Z` (suffixed `-alpha` / `-beta` for pre-releases) and pushes both to `main` — which triggers the Release workflow.
+When new releasable commits are found, release-please creates (or updates) a **Release PR** that:
 
-Note: this workflow pushes directly to `main`; if branch protection forbids direct pushes from the Actions bot, allow the `github-actions` bot on `main`.
+1. bumps the `version` in `Cargo.toml`,
+2. updates the `<!-- rpumpkin-version: ... -->` marker in `README.md`,
+3. regenerates `CHANGELOG.md` from the conventional commits,
+4. updates `.release-please-manifest.json`.
+
+Merging the Release PR creates the git tag `vX.Y.Z` (no GitHub release yet — `skip-github-release` is set), which triggers the Release workflow.
 
 ### 3. Release (`release.yml`)
 
 On a `v*` tag (or manually via `workflow_dispatch` with `version` / `track` / `force`):
 
 1. checks that the tag version matches `Cargo.toml` (fails otherwise),
-2. builds `rpumpkin.wasm` and archives it as a workflow artifact,
-3. creates the GitHub release with the WASM attached and auto-generated notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
-4. updates the plugin documentation on the Pumpkin Market (`market/description.md` + `README.md`; best-effort — the step only warns if the Market API endpoint differs),
-5. publishes the version to the Pumpkin Market (`PUT /api/plugins/157`; the track is derived from the tag suffix, `stable` by default), skipping the upload if the version is already published unless `force=true`.
+2. extracts the Pumpkin version from the `pumpkin-plugin-api` dependency tag in `Cargo.toml`,
+3. builds `rpumpkin.wasm`,
+4. creates the GitHub release named **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.2.2+26.3-26.60_0.0.5`) with the WASM attached and auto-generated notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
+5. updates the plugin documentation on the Pumpkin Market (`market/description.md` + `README.md`; best-effort — the step only warns if the Market API endpoint differs),
+6. publishes the version to the Pumpkin Market (`PUT /api/plugins/157`; the track is derived from the tag suffix, `stable` by default), skipping the upload if the version is already published unless `force=true`.
 
 ### Publishing to the Pumpkin Market
 
@@ -220,7 +224,7 @@ Prerequisites (first time only):
 2. Generate a Market API token with the `plugins:update` and `plugins:versions:upload` scopes.
 3. Add it as the `PUMPKIN_MARKET_TOKEN` secret in `Settings > Secrets and variables > Actions`.
 
-To publish a new version, just run the `Version` workflow — no manual `git tag` needed. To publish by hand (or re-publish an existing version):
+To publish a new version, merge the release-please Release PR — no manual `git tag` needed. To publish by hand (or re-publish an existing version):
 
 ```bash
 git tag v0.1.1

@@ -3,7 +3,7 @@
 Toutes les versions notables de ce projet sont documentées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la version suit le [SemVer](https://semver.org/lang/fr/).
 
-Ce fichier est mis à jour automatiquement par le workflow `Version` (`.github/workflows/version.yml`) à chaque release.
+Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
 ## [v0.0.4] - 2026-11-24
 

@@ -72,23 +72,29 @@ jobs:
             exit 1
           fi
 
+      - name: Extraire la version Pumpkin depuis Cargo.toml
+        id: pumpkin
+        run: |
+          PUMPKIN_VERSION=$(sed -n 's/^pumpkin-plugin-api = { git = "[^"]*", tag = "\([^"]*\)" }/\1/p' Cargo.toml | head -1)
+          if [ -z "$PUMPKIN_VERSION" ]; then
+            echo "::error::Impossible d'extraire la version Pumpkin depuis Cargo.toml (dépendance pumpkin-plugin-api)."
+            exit 1
+          fi
+          echo "version=$PUMPKIN_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version Pumpkin détectée : $PUMPKIN_VERSION"
+
       - name: Build (wasm32-wasip2)
         run: cargo build --release
 
       - name: Vérifier le binaire WASM
         run: test -f target/wasm32-wasip2/release/rpumpkin.wasm
 
-      - name: Archiver le WASM
-        uses: actions/upload-artifact@v4
-        with:
-          name: rpumpkin-${{ steps.meta.outputs.version }}.wasm
-          path: target/wasm32-wasip2/release/rpumpkin.wasm
-
       - name: Créer la release GitHub
+        id: gh_release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag_name }}
-          name: ${{ steps.meta.outputs.tag_name }}
+          name: ${{ steps.pumpkin.outputs.version }}_${{ steps.meta.outputs.version }}
           files: target/wasm32-wasip2/release/rpumpkin.wasm
           generate_release_notes: true
           prerelease: ${{ steps.meta.outputs.track != 'stable' }}
@@ -130,9 +136,11 @@ jobs:
       - name: Résumé
         run: |
           {
-            echo "## Release ${{ steps.meta.outputs.tag_name }}"
+            echo "## Release ${{ steps.pumpkin.outputs.version }}_${{ steps.meta.outputs.version }}"
             echo ""
-            echo "- Version : ${{ steps.meta.outputs.version }}"
+            echo "- Tag : ${{ steps.meta.outputs.tag_name }}"
+            echo "- Version rpumpkin : ${{ steps.meta.outputs.version }}"
+            echo "- Version Pumpkin : ${{ steps.pumpkin.outputs.version }}"
             echo "- Track : ${{ steps.meta.outputs.track }}"
             echo "- WASM : $(stat -c%s target/wasm32-wasip2/release/rpumpkin.wasm) octets"
           } >> "$GITHUB_STEP_SUMMARY"

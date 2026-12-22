@@ -1,6 +1,8 @@
 # RPumpkin
 
-<!-- rpumpkin-version: 0.0.4 -->
+<!-- x-release-please-start-version -->
+<!-- rpumpkin-version: 0.1.0 -->
+<!-- x-release-please-end -->
 
 [![version](https://img.shields.io/github/v/tag/damienmillet/rpumpkin?label=version)](https://github.com/damienmillet/rpumpkin/releases)
 [![CI](https://github.com/damienmillet/rpumpkin/actions/workflows/ci.yml/badge.svg)](https://github.com/damienmillet/rpumpkin/actions/workflows/ci.yml)

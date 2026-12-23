@@ -300,7 +300,3 @@ Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` fo
 - RP inventory system (fictional items)
 - RP teams/factions integration
 - Scripted events (NPCs, quests)
-
-## License
-
-MIT OR Apache-2.0

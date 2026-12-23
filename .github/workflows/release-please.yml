@@ -10,7 +10,29 @@ permissions:
   actions: write
 
 jobs:
+  check-pr-merge:
+    runs-on: ubuntu-latest
+    outputs:
+      is_pr_merge: ${{ steps.check.outputs.is_pr_merge }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Ne déclencher release-please que si ce push sur main provient d'un merge de PR.
+          # On vérifie que le commit de tête est associé à une PR mergée via l'API GitHub.
+          PR_COUNT=$(gh api repos/${{ github.repository }}/commits/${{ github.sha }}/pulls \
+            --jq '[.[] | select(.merged_at != null)] | length')
+          echo "PRs mergées associées au commit ${{ github.sha }} : $PR_COUNT"
+          if [ "$PR_COUNT" -gt 0 ]; then
+            echo "is_pr_merge=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_pr_merge=false" >> "$GITHUB_OUTPUT"
+          fi
+
   release-please:
+    needs: check-pr-merge
+    if: needs.check-pr-merge.outputs.is_pr_merge == 'true'
     runs-on: ubuntu-latest
     outputs:
       tag_name: ${{ steps.release.outputs.tag_name }}

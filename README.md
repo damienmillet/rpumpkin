@@ -200,13 +200,13 @@ The whole publication flow is automated with three workflows:
 
 | Step | Workflow | Trigger |
 |------|----------|---------|
-| PR validation | `.github/workflows/ci.yml` | every pull request |
-| Release PR | `.github/workflows/release-please.yml` | every push on `main` (conventional commits) |
+| PR validation | `.github/workflows/ci.yml` | every pull request, except release-please Release PRs |
+| Release PR | `.github/workflows/release-please.yml` | push on `main` resulting from a merged PR (conventional commits) |
 | Release + Market publish | `.github/workflows/release.yml` | every `v*` tag, or dispatched by `release-please.yml` once a release is created |
 
 ### 1. PR validation (`ci.yml`)
 
-On every pull request. A per-PR concurrency group cancels obsolete runs when new commits are pushed:
+On every pull request, except release-please Release PRs (branches `release-please--*`) which are skipped. A per-PR concurrency group cancels obsolete runs when new commits are pushed:
 
 - `check` job: `cargo fmt --check`, `cargo clippy --release -- -D warnings`, WASM build (`wasm32-wasip3`) + binary check.
 - `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.3.0+26.4-26.70`).
@@ -218,7 +218,7 @@ Pull requests start from `.github/PULL_REQUEST_TEMPLATE.md`; merging to `main` r
 
 ### 2. Release PR (`release-please.yml`)
 
-On every push to `main`, [release-please](https://github.com/googleapis/release-please) analyzes the commits since the last release. Commits **must** follow the [Conventional Commits](https://www.conventionalcommits.org/) format (`feat:`, `fix:`, `chore:`, `ci:`, `docs:`, `perf:`, `refactor:`) — the commit type determines the SemVer bump (`feat:` → minor, `fix:` → patch, `feat!:` → major).
+On every push to `main` **that results from a merged PR** (direct pushes are ignored — a `check-pr-merge` job verifies via the GitHub API that the head commit is associated with a merged PR), [release-please](https://github.com/googleapis/release-please) analyzes the commits since the last release. Commits **must** follow the [Conventional Commits](https://www.conventionalcommits.org/) format (`feat:`, `fix:`, `chore:`, `ci:`, `docs:`, `perf:`, `refactor:`) — the commit type determines the SemVer bump (`feat:` → minor, `fix:` → patch, `feat!:` → major).
 
 When new releasable commits are found, release-please creates (or updates) a **Release PR** that:
 

@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   check:
+    if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +37,7 @@ jobs:
         run: test -f target/wasm32-wasip3/release/rpumpkin.wasm
 
   compat:
+    if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -60,7 +62,7 @@ jobs:
         run: test -f target/wasm32-wasip3/release/rpumpkin.wasm
 
   labels:
-    if: github.event_name == 'pull_request'
+    if: "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
     steps:
       - name: Vérifier la présence d'un label de type
@@ -82,6 +84,7 @@ jobs:
           fi
 
   i18n:
+    if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -118,6 +121,7 @@ jobs:
           EOF
 
   docs:
+    if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

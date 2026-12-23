@@ -229,7 +229,7 @@ When new releasable commits are found, release-please creates (or updates) a **R
 
 Release Please PRs are enabled for squash auto-merge directly from `release-please.yml`, using only the PR numbers returned by the action. Development PRs are never included, and branch protection requirements still apply.
 
-Merging the Release PR makes Release Please create the Git tag `vX.Y.Z` and the GitHub release. `release-please.yml` then automatically dispatches the Release workflow with the exact version and tag. This indirection is required because a tag pushed with `GITHUB_TOKEN` does not trigger other workflows.
+Merging the Release PR makes Release Please create the Git tag `vX.Y.Z` and the GitHub release. The package explicitly sets `include-component-in-tag: false`, preventing component-prefixed tags such as `rpumpkin-vX.Y.Z`. `release-please.yml` then automatically dispatches the Release workflow with the exact version and tag. This indirection is required because a tag pushed with `GITHUB_TOKEN` does not trigger other workflows.
 
 ### 3. Release (`release.yml`)
 

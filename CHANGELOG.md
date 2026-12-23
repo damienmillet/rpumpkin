@@ -5,6 +5,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.1](https://github.com/damienmillet/rpumpkin/compare/rpumpkin-v0.2.0...rpumpkin-v0.2.1) (2026-12-23)
+
+
+### CI
+
+* fix duplicate GitHub releases — make release.yml the single release creator ([#43](https://github.com/damienmillet/rpumpkin/issues/43)) ([5d31c0e](https://github.com/damienmillet/rpumpkin/commit/5d31c0e0df763ec0691cb45f47146e88e4b37a13))
+
+
+### Miscellaneous
+
+* align license metadata on MIT ([#46](https://github.com/damienmillet/rpumpkin/issues/46)) ([4b97da2](https://github.com/damienmillet/rpumpkin/commit/4b97da2bb5c6f0a0f0052b6e0dd24a6876117caa))
+
 ## [0.2.0](https://github.com/damienmillet/rpumpkin/compare/rpumpkin-v0.1.0...rpumpkin-v0.2.0) (2026-12-23)
 
 

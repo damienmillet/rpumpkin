@@ -7,6 +7,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   release-please:
@@ -21,3 +22,18 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      - name: Trigger the Release workflow
+        if: ${{ steps.release.outputs.release_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          TRACK=stable
+          case "$RELEASE_VERSION" in
+            *-alpha) TRACK=alpha ;;
+            *-beta)  TRACK=beta ;;
+          esac
+          gh workflow run release.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} \
+            -f version="$RELEASE_VERSION" \
+            -f track="$TRACK"

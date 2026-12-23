@@ -23,7 +23,7 @@
         }
       ],
       "extra-label": "release",
-      "skip-github-release": true,
+      "skip-github-release": false,
       "pull-request-title-pattern": "chore: release ${version}",
       "pull-request-header": "Release PR générée automatiquement par release-please. Fusionner cette PR déclenche la création du tag et la publication sur le Pumpkin Market."
     }

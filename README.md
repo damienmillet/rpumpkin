@@ -202,7 +202,7 @@ The whole publication flow is automated with three workflows:
 |------|----------|---------|
 | PR validation | `.github/workflows/ci.yml` | every pull request, except release-please Release PRs |
 | Release PR | `.github/workflows/release-please.yml` | push on `main` resulting from a merged PR (conventional commits) |
-| Release + Market publish | `.github/workflows/release.yml` | every `v*` tag, or dispatched by `release-please.yml` once a release is created |
+| Release + Market publish | `.github/workflows/release.yml` | every `v*` tag, or dispatched by `release-please.yml` once the tag is created |
 
 ### 1. PR validation (`ci.yml`)
 
@@ -227,7 +227,7 @@ When new releasable commits are found, release-please creates (or updates) a **R
 3. regenerates `CHANGELOG.md` from the conventional commits,
 4. updates `.release-please-manifest.json`.
 
-Merging the Release PR makes release-please create the git tag `vX.Y.Z` and the GitHub release, then `release-please.yml` dispatches the Release workflow via `workflow_dispatch`. This indirection is required because a tag pushed with `GITHUB_TOKEN` does not trigger other workflows.
+Merging the Release PR makes release-please create the git tag `vX.Y.Z` only — no GitHub release (`skip-github-release` is enabled so that `release.yml` remains the single release creator and no duplicate release is produced). Then `release-please.yml` dispatches the Release workflow via `workflow_dispatch`. This indirection is required because a tag pushed with `GITHUB_TOKEN` does not trigger other workflows.
 
 ### 3. Release (`release.yml`)
 
@@ -236,7 +236,7 @@ On a `v*` tag, or via `workflow_dispatch` with `version` / `track` / `force` (ma
 1. checks that the tag version matches `Cargo.toml` (fails otherwise),
 2. extracts the Pumpkin version from the `pumpkin-plugin-api` dependency tag in `Cargo.toml`,
 3. builds `rpumpkin.wasm`,
-4. creates the GitHub release named **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.0+26.4-26.70_0.1.0`) with the WASM attached and auto-generated notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
+4. creates the GitHub release named **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.0+26.4-26.70_0.1.0`) with the WASM attached and the matching `CHANGELOG.md` section as release notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
 5. updates the plugin documentation on the Pumpkin Market (`market/description.md` + `README.md`; best-effort — the step only warns if the Market API endpoint differs),
 6. publishes the version to the Pumpkin Market (`PUT /api/plugins/157`; the track is derived from the tag suffix, `stable` by default), skipping the upload if the version is already published unless `force=true`.
 

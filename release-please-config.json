@@ -4,7 +4,6 @@
   "packages": {
     ".": {
       "release-type": "rust",
-      "package-name": "rpumpkin",
       "changelog-path": "CHANGELOG.md",
       "changelog-sections": [
         { "type": "feat", "section": "Features" },
@@ -23,7 +22,7 @@
         }
       ],
       "extra-label": "release",
-      "skip-github-release": false,
+      "skip-github-release": true,
       "pull-request-title-pattern": "chore: release ${version}",
       "pull-request-header": "Release PR générée automatiquement par release-please. Fusionner cette PR déclenche la création du tag et la publication sur le Pumpkin Market."
     }

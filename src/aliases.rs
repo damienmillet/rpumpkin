@@ -1,27 +1,27 @@
-//! Fonctionnalite "alias" : alias de commandes style Linux, stockes dans un
-//! fichier de configuration serveur.
+//! "alias" feature: Linux-style command aliases, stored in a
+//! server-side configuration file.
 //!
-//! Les alias sont definis dans `<data_folder>/aliases.json` :
+//! Aliases are defined in `<data_folder>/aliases.json`:
 //!
 //! ```json
 //! {
 //!   "aliases": {
-//!     "salut": "me salue tout le monde",
+//!     "hello": "me waves at everyone",
 //!     "home": "tp @s 0 64 0"
 //!   }
 //! }
 //! ```
 //!
-//! Chaque cle devient une commande `/<cle>` en jeu : les arguments passes apres
-//! l'alias sont ajoutes a la commande cible, qui est executee via le dispatcher
-//! du serveur avec l'expediteur d'origine (les permissions de la commande cible
-//! s'appliquent donc normalement, aucun escalade de privilege). La gestion se
-//! fait en jeu via `/alias` (admin) : `add`, `remove`, `list`, `reload`.
+//! Each key becomes an in-game `/<key>` command: arguments passed after
+//! the alias are appended to the target command, which is executed via
+//! the server dispatcher with the original sender (the target command's
+//! permissions apply normally, no privilege escalation). Management is
+//! done in-game via `/alias` (admin): `add`, `remove`, `list`, `reload`.
 //!
-//! Les commandes d'alias sont enregistrees au chargement du plugin : un alias
-//! ajoute dans le fichier devient une commande utilisable au prochain demarrage
-//! du serveur, tandis que la cible d'un alias existant est relue a chaque
-//! execution (donc mise a jour immediatement par `reload` ou `add`).
+//! Alias commands are registered at plugin load: an alias added to the
+//! file becomes a usable command on next server restart, while the
+//! target of an existing alias is re-read on every execution (so it is
+//! updated immediately by `reload` or `add`).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -34,15 +34,16 @@ use pumpkin_plugin_api::server::CommandSender as ExecSender;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::Server;
 
-/// Profondeur max d'imbrication des alias (protection contre les boucles).
+use crate::i18n;
+
+/// Max alias nesting depth (loop protection).
 const MAX_DEPTH: u32 = 16;
 
 thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Noms reserves : commandes du plugin lui-meme, un alias ne peut pas les
-/// remplacer.
+/// Reserved names: the plugin's own commands, an alias cannot replace them.
 pub const RESERVED: &[&str] = &[
     "sheet",
     "roll",
@@ -56,8 +57,8 @@ pub const RESERVED: &[&str] = &[
     "alias",
 ];
 
-/// Indique si `name` est un nom d'alias valide (literal de commande : pas de
-/// slash initial, pas d'espace, non reserve).
+/// Returns whether `name` is a valid alias name (command literal: no
+/// leading slash, no whitespace, not reserved).
 pub fn is_valid_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('/')
@@ -65,10 +66,10 @@ pub fn is_valid_name(name: &str) -> bool {
         && !RESERVED.contains(&name)
 }
 
-/// Charge les alias depuis `<data_folder>/aliases.json`. Cree le fichier avec
-/// une structure vide s'il est absent. Accepte un objet racine direct
-/// (`{"nom": "commande"}`) ou enveloppe dans `"aliases"`. Les entrees invalides
-/// (nom reserve/invalide, commande vide) sont ignorees.
+/// Loads aliases from `<data_folder>/aliases.json`. Creates the file with
+/// an empty structure if absent. Accepts a direct root object
+/// (`{"name": "command"}`) or wrapped in `"aliases"`. Invalid entries
+/// (reserved/invalid name, empty command) are skipped.
 pub fn load_aliases(data_folder: &str) -> BTreeMap<String, String> {
     let mut aliases = BTreeMap::new();
     if data_folder.is_empty() {
@@ -93,7 +94,7 @@ pub fn load_aliases(data_folder: &str) -> BTreeMap<String, String> {
     aliases
 }
 
-/// Insere une entree valide (nom normalise en minuscules) dans la map.
+/// Inserts a valid entry (name normalized to lowercase) into the map.
 fn insert_valid(aliases: &mut BTreeMap<String, String>, name: &str, command: &str) {
     let name = name.to_ascii_lowercase();
     if is_valid_name(&name) && !command.trim().is_empty() {
@@ -101,7 +102,7 @@ fn insert_valid(aliases: &mut BTreeMap<String, String>, name: &str, command: &st
     }
 }
 
-/// Serialise les alias en JSON (`{"aliases": {...}}`).
+/// Serializes aliases to JSON (`{"aliases": {...}}`).
 pub fn to_json(aliases: &BTreeMap<String, String>) -> String {
     let mut inner = serde_json::Map::new();
     for (name, command) in aliases {
@@ -112,17 +113,17 @@ pub fn to_json(aliases: &BTreeMap<String, String>) -> String {
     serde_json::Value::Object(root).to_string()
 }
 
-/// Persiste les alias dans `<data_folder>/aliases.json`.
+/// Persists aliases to `<data_folder>/aliases.json`.
 pub fn save_aliases(data_folder: &str, aliases: &BTreeMap<String, String>) -> Result<(), String> {
     if data_folder.is_empty() {
-        return Err("Dossier de donnees indisponible.".to_string());
+        return Err("Data folder unavailable.".to_string());
     }
     let path = format!("{}/aliases.json", data_folder);
     std::fs::write(&path, to_json(aliases)).map_err(|e| e.to_string())
 }
 
-/// Execute `command` via le dispatcher du serveur, comme si l'expediteur
-/// l'avait tapee lui-meme. Protege contre les alias recursifs.
+/// Executes `command` via the server dispatcher, as if the sender had
+/// typed it themselves. Protects against recursive aliases.
 pub async fn execute_as(
     sender: &CommandSender,
     server: &Server,
@@ -131,8 +132,10 @@ pub async fn execute_as(
     let depth_check = DEPTH.with(|depth| {
         let current = depth.get();
         if current >= MAX_DEPTH {
-            Err(CommandError::CommandFailed(TextComponent::text(
-                "Alias trop imbriques (boucle detectee), execution annulee.",
+            Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.alias_too_deep",
+                sender,
+                &[],
             )))
         } else {
             depth.set(current + 1);
@@ -154,10 +157,10 @@ pub async fn execute_as(
     Ok(())
 }
 
-/// Construit la commande `/<name>` d'un alias, avec un argument greedy
-/// `args` ajoute a la commande cible.
+/// Builds the `/<name>` command for an alias, with a greedy `args`
+/// argument appended to the target command.
 pub fn alias_command(name: &str, target: &str) -> Command {
-    let description = format!("Alias vers /{}", target);
+    let description = format!("Alias to /{target}");
     Command::new(&[name.to_string()], &description)
         .then(
             CommandNode::argument("args", &ArgumentType::String(StringType::Greedy)).execute(
@@ -171,9 +174,9 @@ pub fn alias_command(name: &str, target: &str) -> Command {
         })
 }
 
-/// Construit la commande admin `/alias` (list, add, remove, reload).
+/// Builds the admin `/alias` command (list, add, remove, reload).
 pub fn admin_command() -> Command {
-    Command::new(&["alias".to_string()], "Gerer les alias de commandes")
+    Command::new(&["alias".to_string()], "Manage command aliases")
         .then(CommandNode::literal("list").execute(AliasListHandler))
         .then(
             CommandNode::literal("add").then(
@@ -193,9 +196,9 @@ pub fn admin_command() -> Command {
         .execute(AliasListHandler)
 }
 
-/// Handler d'une commande d'alias : `/<alias> <args...>`.
+/// Handler for an alias command: `/<alias> <args...>`.
 pub struct AliasHandler {
-    /// Nom de l'alias (cle dans l'etat).
+    /// Alias name (key in state).
     pub alias: String,
 }
 
@@ -208,10 +211,11 @@ impl CommandHandler for AliasHandler {
     ) -> Result<i32, CommandError> {
         let target = crate::with_state(|s| s.aliases.get(&self.alias).cloned());
         let Some(target) = target else {
-            return Err(CommandError::CommandFailed(TextComponent::text(&format!(
-                "L'alias «{}» n'existe plus (voir /alias list).",
-                self.alias
-            ))));
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.alias_not_found",
+                &sender,
+                &[&self.alias],
+            )));
         };
         let extra = crate::arg_string(&args, "args");
         let command = if extra.is_empty() {
@@ -224,7 +228,7 @@ impl CommandHandler for AliasHandler {
     }
 }
 
-/// `/alias` et `/alias list` : liste les alias et leur commande cible.
+/// `/alias` and `/alias list`: lists aliases and their target command.
 pub struct AliasListHandler;
 
 impl CommandHandler for AliasListHandler {
@@ -236,22 +240,21 @@ impl CommandHandler for AliasListHandler {
     ) -> Result<i32, CommandError> {
         let aliases = crate::with_state(|s| s.aliases.clone());
         if aliases.is_empty() {
-            sender.send_message(TextComponent::from_legacy_string(
-                "&7Aucun alias defini. Editez &fplugins/data/rpumpkin/aliases.json&7 \
-                 ou utilisez &f/alias add <nom> <commande>&7.",
-            ));
+            sender.send_message(i18n::msg_sender("alias.list_empty", &sender, &[]));
             return Ok(0);
         }
-        let mut lines = vec!["&6--- Alias ---".to_string()];
+        let locale = i18n::locale_of_sender(&sender);
+        let header = i18n::tr("alias.list_header", locale, &[]);
+        let mut lines = vec![header];
         for (name, command) in &aliases {
-            lines.push(format!("&e/{} &7-> &f/{}", name, command));
+            lines.push(i18n::tr("alias.entry", locale, &[name, command]));
         }
         sender.send_message(TextComponent::from_legacy_string(&lines.join("\n")));
         Ok(aliases.len() as i32)
     }
 }
 
-/// `/alias add <nom> <commande...>` : cree ou remplace un alias, persistant.
+/// `/alias add <name> <command...>`: creates or replaces an alias, persisted.
 pub struct AliasAddHandler;
 
 impl CommandHandler for AliasAddHandler {
@@ -264,17 +267,20 @@ impl CommandHandler for AliasAddHandler {
         let raw_name = crate::arg_string(&args, "name");
         let name = raw_name.to_ascii_lowercase();
         if !is_valid_name(&name) {
-            return Err(CommandError::CommandFailed(TextComponent::text(&format!(
-                "Nom «{}» invalide ou reserve. Noms reserves : {}.",
-                raw_name,
-                RESERVED.join(", ")
-            ))));
+            let reserved = RESERVED.join(", ");
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.alias_invalid_name",
+                &sender,
+                &[&raw_name, &reserved],
+            )));
         }
         let command = crate::arg_string(&args, "command");
         let command = command.trim().to_string();
         if command.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Usage : /alias add <nom> <commande...>",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "usage.alias_add",
+                &sender,
+                &[],
             )));
         }
         let (existed, data_folder, snapshot) = crate::with_state(|s| {
@@ -282,29 +288,23 @@ impl CommandHandler for AliasAddHandler {
             (existed, s.data_folder.clone(), s.aliases.clone())
         });
         if let Err(e) = save_aliases(&data_folder, &snapshot) {
-            return Err(CommandError::CommandFailed(TextComponent::text(&format!(
-                "Alias enregistre en memoire mais sauvegarde impossible : {}",
-                e
-            ))));
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.alias_save_failed",
+                &sender,
+                &[&e],
+            )));
         }
-        let message = if existed {
-            format!(
-                "&aAlias «/{}» mis a jour -> &f/{}&a (effectif immediatement).",
-                name, command
-            )
+        let key = if existed {
+            "alias.updated"
         } else {
-            format!(
-                "&aAlias «/{}» cree -> &f/{}&a. La commande sera enregistree \
-                 au prochain demarrage du serveur.",
-                name, command
-            )
+            "alias.added"
         };
-        sender.send_message(TextComponent::from_legacy_string(&message));
+        sender.send_message(i18n::msg_sender(key, &sender, &[&name, &command]));
         Ok(1)
     }
 }
 
-/// `/alias remove <nom>` : supprime un alias, persistant.
+/// `/alias remove <name>`: deletes an alias, persisted.
 pub struct AliasRemoveHandler;
 
 impl CommandHandler for AliasRemoveHandler {
@@ -320,27 +320,25 @@ impl CommandHandler for AliasRemoveHandler {
             (removed, s.data_folder.clone(), s.aliases.clone())
         });
         if !removed {
-            return Err(CommandError::CommandFailed(TextComponent::text(&format!(
-                "Alias «/{}» introuvable (voir /alias list).",
-                name
-            ))));
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.alias_not_found",
+                &sender,
+                &[&name],
+            )));
         }
         if let Err(e) = save_aliases(&data_folder, &snapshot) {
-            return Err(CommandError::CommandFailed(TextComponent::text(&format!(
-                "Alias supprime en memoire mais sauvegarde impossible : {}",
-                e
-            ))));
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.alias_remove_save_failed",
+                &sender,
+                &[&e],
+            )));
         }
-        sender.send_message(TextComponent::from_legacy_string(&format!(
-            "&aAlias «/{}» supprime. La commande /{} restera enregistree \
-             jusqu'au prochain demarrage (elle renverra alors une erreur).",
-            name, name
-        )));
+        sender.send_message(i18n::msg_sender("alias.removed", &sender, &[&name, &name]));
         Ok(1)
     }
 }
 
-/// `/alias reload` : recharge `aliases.json` depuis le disque.
+/// `/alias reload`: reloads `aliases.json` from disk.
 pub struct AliasReloadHandler;
 
 impl CommandHandler for AliasReloadHandler {
@@ -354,11 +352,8 @@ impl CommandHandler for AliasReloadHandler {
         let loaded = load_aliases(&data_folder);
         let count = loaded.len();
         crate::with_state(|s| s.aliases = loaded);
-        sender.send_message(TextComponent::from_legacy_string(&format!(
-            "&aConfiguration des alias rechargee ({} alias). Les nouveaux noms seront \
-             enregistres comme commandes au prochain demarrage du serveur.",
-            count
-        )));
+        let count_str = count.to_string();
+        sender.send_message(i18n::msg_sender("alias.reloaded", &sender, &[&count_str]));
         Ok(count as i32)
     }
 }
@@ -376,16 +371,16 @@ mod tests {
 
         std::fs::write(
             format!("{}/aliases.json", df),
-            r#"{"aliases": {"Salut": "me salue", "home": "tp @s 0 64 0"}}"#,
+            r#"{"aliases": {"Hello": "me waves", "home": "tp @s 0 64 0"}}"#,
         )
         .unwrap();
         let a = load_aliases(&df);
-        assert_eq!(a.get("salut").unwrap(), "me salue");
+        assert_eq!(a.get("hello").unwrap(), "me waves");
         assert_eq!(a.get("home").unwrap(), "tp @s 0 64 0");
 
         std::fs::write(
             format!("{}/aliases.json", df),
-            r#"{"roll": "me triche", "bad name": "x", "/slash": "y", "empty": "  "}"#,
+            r#"{"roll": "me cheats", "bad name": "x", "/slash": "y", "empty": "  "}"#,
         )
         .unwrap();
         let a = load_aliases(&df);
@@ -413,11 +408,11 @@ mod tests {
     #[test]
     fn roundtrip() {
         let mut a = BTreeMap::new();
-        a.insert("salut".to_string(), "me salue".to_string());
+        a.insert("hello".to_string(), "me waves".to_string());
         let json = to_json(&a);
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed["aliases"]["salut"], "me salue");
-        assert!(is_valid_name("salut"));
+        assert_eq!(parsed["aliases"]["hello"], "me waves");
+        assert!(is_valid_name("hello"));
         assert!(!is_valid_name("alias"));
         assert!(!is_valid_name("a b"));
         assert!(!is_valid_name("/x"));

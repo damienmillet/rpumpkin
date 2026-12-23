@@ -1,13 +1,13 @@
-//! Fonctionnalite "sightline" : les plaques de nom ne sont visibles que lorsque
-//! la ligne de vue entre les deux joueurs est degagee (equivalent Pumpkin de VisTag).
+//! "sightline" feature: nametags are only visible when the line of sight
+//! between two players is clear (Pumpkin equivalent of VisTag).
 //!
-//! Chaque joueur recoit son propre scoreboard avec une equipe `rpumpkin_hidden`
-//! (`nametag-visibility = never`) : y placer un joueur masque sa plaque pour cet
-//! observateur uniquement. Toutes les `check-interval-ticks`, chaque paire de
-//! joueurs d'un meme monde est reevaluee (bascule admin, sneak, distance max,
-//! cone de FOV, ligne de vue) et l'appartenance a l'equipe est mise a jour.
+//! Each player gets their own scoreboard with a `rpumpkin_hidden` team
+//! (`nametag-visibility = never`): placing a player in it hides their
+//! nametag for that observer only. Every `check-interval-ticks`, each pair
+//! of players in the same world is re-evaluated (admin toggle, sneak,
+//! max distance, FOV cone, line of sight) and team membership is updated.
 //!
-//! Parametres, listes de blocs et bascules sont persistants dans
+//! Settings, block lists and toggles are persisted in
 //! `<data_folder>/sightline.json`.
 
 use std::collections::HashSet;
@@ -19,38 +19,39 @@ use pumpkin_plugin_api::commands::CommandHandler;
 use pumpkin_plugin_api::common::BlockPos;
 use pumpkin_plugin_api::events::{EventHandler, EventRef, PlayerLeaveEvent, ServerTickStartEvent};
 use pumpkin_plugin_api::scoreboard::Scoreboard;
-use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::world::BoundingBox;
 use pumpkin_plugin_api::{
     BlockState, NametagVisibility, Player, Server, TeamSettingsBuilder, World,
 };
 
-/// Nom de l'equipe "plaque cachee", par observateur (16 caracteres max).
+use crate::i18n;
+
+/// Name of the "hidden nametag" team, per observer (16 chars max).
 pub const TEAM_NAME: &str = "rpumpkin_hidden";
 
-/// Pas d'echantillonnage du rayon, en blocs.
+/// Ray sampling step, in blocks.
 const STEP: f64 = 0.5;
 
 type Vec3 = (f64, f64, f64);
 
-/// Parametres de la fonctionnalite, charges depuis `sightline.json`.
+/// Feature settings, loaded from `sightline.json`.
 #[derive(Clone)]
 pub struct Settings {
-    /// Intervalle de verification, en ticks (20 = 1 s).
+    /// Check interval, in ticks (20 = 1 s).
     pub check_interval_ticks: u32,
-    /// Distance max (blocs) a laquelle une plaque peut etre visible.
+    /// Max distance (blocks) at which a nametag can be visible.
     pub max_distance: f64,
-    /// Masque les plaques des joueurs qui sneak.
+    /// Hide nametags of sneaking players.
     pub hide_when_sneaking: bool,
-    /// Demi-angle du cone de FOV en degres (0 = desactive).
+    /// Half-angle of the FOV cone in degrees (0 = disabled).
     pub fov_cone_degrees: f64,
-    /// true = rayon exact sur les formes de collision, false = test par centre de bloc.
+    /// true = exact ray against collision shapes, false = block-center test.
     pub exact_raycast: bool,
-    /// Blocs qui ne masquent jamais la plaque (priorite la plus haute).
+    /// Blocks that never hide nametags (highest priority).
     pub excluded: HashSet<String>,
-    /// Blocs qui masquent toujours la plaque, meme transparents.
+    /// Blocks that always hide nametags, even transparent ones.
     pub included: HashSet<String>,
-    /// UUID des joueurs dont le filtrage est desactive par un admin.
+    /// UUIDs of players whose filtering is disabled by an admin.
     pub toggled_off: HashSet<String>,
 }
 
@@ -70,8 +71,8 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Charge les parametres depuis `path` ; cree le fichier avec les valeurs par
-    /// defaut s'il est absent.
+    /// Loads settings from `path`; creates the file with default values
+    /// if absent.
     pub fn load(path: &str) -> Settings {
         let mut settings = Settings::default();
         match std::fs::read_to_string(path) {
@@ -114,12 +115,12 @@ impl Settings {
         settings
     }
 
-    /// Persiste les parametres dans `path`.
+    /// Persists settings to `path`.
     pub fn save(&self, path: &str) -> Result<(), String> {
         std::fs::write(path, self.to_json()).map_err(|e| e.to_string())
     }
 
-    /// Serialise les parametres en JSON lisible.
+    /// Serializes settings to readable JSON.
     pub fn to_json(&self) -> String {
         let list = |set: &HashSet<String>| -> serde_json::Value {
             let mut items: Vec<&String> = set.iter().collect();
@@ -146,7 +147,7 @@ impl Settings {
     }
 }
 
-/// Normalise un identifiant de bloc : minuscules, prefixe `minecraft:` si absent.
+/// Normalizes a block identifier: lowercase, `minecraft:` prefix if absent.
 pub fn normalize_block(raw: &str) -> String {
     let name = raw.trim().to_lowercase();
     if name.contains(':') {
@@ -156,7 +157,7 @@ pub fn normalize_block(raw: &str) -> String {
     }
 }
 
-// --- Geometrie ---
+// --- Geometry ---
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     (a.0 - b.0, a.1 - b.1, a.2 - b.2)
@@ -191,7 +192,7 @@ fn distance(a: Vec3, b: Vec3) -> f64 {
     length(sub(a, b))
 }
 
-/// Direction du regard d'un joueur a partir de son yaw/pitch (convention Minecraft).
+/// Player look direction from yaw/pitch (Minecraft convention).
 fn look_direction(yaw: f32, pitch: f32) -> Vec3 {
     let yaw = f64::from(yaw).to_radians();
     let pitch = f64::from(pitch).to_radians();
@@ -210,10 +211,10 @@ fn block_pos_of(p: Vec3) -> BlockPos {
     }
 }
 
-// --- Ligne de vue ---
+// --- Line of sight ---
 
-/// true si le bloc masque une plaque : `included` > comportement par defaut
-/// (cube plein opaque) ; `excluded` ne masque jamais (priorite la plus haute).
+/// true if the block hides a nametag: `included` > default behavior
+/// (full opaque cube); `excluded` never hides (highest priority).
 fn hides(settings: &Settings, state: &BlockState) -> bool {
     if state.is_air || state.is_liquid {
         return false;
@@ -227,10 +228,10 @@ fn hides(settings: &Settings, state: &BlockState) -> bool {
     state.is_full_cube && state.opacity >= 15
 }
 
-/// true si aucun bloc masquant ne separe les deux positions des yeux.
+/// true if no hiding block separates the two eye positions.
 fn has_line_of_sight(world: &World, from: Vec3, to: Vec3, settings: &Settings) -> bool {
     let dist = distance(from, to);
-    // Marge pres des deux yeux pour eviter les faux positifs a courte distance.
+    // Margin near both eyes to avoid false positives at short distance.
     let margin = 1.0f64.min(dist * 0.25);
     let direction = normalize(sub(to, from));
     let start = add(from, mul(direction, margin));
@@ -245,8 +246,8 @@ fn has_line_of_sight(world: &World, from: Vec3, to: Vec3, settings: &Settings) -
     }
 }
 
-/// Rayon exact : pour chaque bloc candidat le long du segment, intersection
-/// segment-vs-boite avec chaque forme de collision du bloc (methode des dalles).
+/// Exact ray: for each candidate block along the segment, segment-vs-box
+/// intersection with each collision shape of the block (slab method).
 fn exact_ray_free(
     world: &World,
     start: Vec3,
@@ -272,7 +273,7 @@ fn exact_ray_free(
             continue;
         }
         if state.collision_shapes.is_empty() {
-            // Pas de forme de collision (ex. torche) : cube unitaire du bloc.
+            // No collision shape (e.g. torch): unit cube of the block.
             let unit = BoundingBox {
                 min: (bx as f64, by as f64, bz as f64),
                 max: (bx as f64 + 1.0, by as f64 + 1.0, bz as f64 + 1.0),
@@ -297,7 +298,7 @@ fn exact_ray_free(
     true
 }
 
-/// Rayon grossier : echantillonne le segment et teste le bloc de chaque echantillon.
+/// Coarse ray: samples the segment and tests the block at each sample.
 fn coarse_ray_free(
     world: &World,
     from: Vec3,
@@ -326,7 +327,7 @@ fn point_in_box(p: Vec3, b: &BoundingBox) -> bool {
         && p.2 <= b.max.2
 }
 
-/// Intersection segment-AABB (methode des dalles).
+/// Segment-AABB intersection (slab method).
 fn segment_intersects_box(start: Vec3, end: Vec3, b: &BoundingBox) -> bool {
     let d = [end.0 - start.0, end.1 - start.1, end.2 - start.2];
     let s = [start.0, start.1, start.2];
@@ -355,9 +356,9 @@ fn segment_intersects_box(start: Vec3, end: Vec3, b: &BoundingBox) -> bool {
     true
 }
 
-// --- Visibilite d'une plaque ---
+// --- Nametag visibility ---
 
-/// true si la plaque de `target` doit etre visible pour `viewer`.
+/// true if `target`'s nametag should be visible to `viewer`.
 pub fn is_visible_to(viewer: &Player, target: &Player, settings: &Settings) -> bool {
     if settings.toggled_off.contains(&viewer.get_id().to_string()) {
         return true;
@@ -384,7 +385,7 @@ pub fn is_visible_to(viewer: &Player, target: &Player, settings: &Settings) -> b
     has_line_of_sight(&viewer.get_world(), from, to, settings)
 }
 
-/// Cree l'equipe cachee sur le scoreboard du joueur si elle n'existe pas.
+/// Creates the hidden team on the player's scoreboard if it doesn't exist.
 fn ensure_hidden_team(board: &Scoreboard) {
     if board.get_team(TEAM_NAME).is_none() {
         let team_settings = TeamSettingsBuilder::new()
@@ -395,7 +396,7 @@ fn ensure_hidden_team(board: &Scoreboard) {
     }
 }
 
-/// Reevalue toutes les paires viewer/cible et met a jour les equipes cachees.
+/// Re-evaluates all viewer/target pairs and updates hidden teams.
 pub fn update_all_viewers(server: &Server) {
     let settings = crate::with_state(|s| s.sightline.clone());
     let players = server.get_all_players();
@@ -427,9 +428,9 @@ pub fn update_all_viewers(server: &Server) {
     }
 }
 
-// --- Evenements ---
+// --- Events ---
 
-/// Verification periodique de la visibilite des plaques.
+/// Periodic nametag visibility check.
 pub struct TickHandler;
 
 impl EventHandler<ServerTickStartEvent> for TickHandler {
@@ -442,7 +443,7 @@ impl EventHandler<ServerTickStartEvent> for TickHandler {
     }
 }
 
-/// Retire le joueur sortant des equipes cachees des autres joueurs.
+/// Removes the leaving player from other players' hidden teams.
 pub struct LeaveHandler;
 
 impl EventHandler<PlayerLeaveEvent> for LeaveHandler {
@@ -463,13 +464,13 @@ impl EventHandler<PlayerLeaveEvent> for LeaveHandler {
     }
 }
 
-// --- Commandes ---
+// --- Commands ---
 
 fn settings_path() -> String {
     crate::with_state(|s| format!("{}/sightline.json", s.data_folder))
 }
 
-/// `/sightline toggle <players...>` : active/desactive le filtrage pour des joueurs.
+/// `/sightline toggle <players...>`: enables/disables filtering for players.
 pub struct ToggleHandler;
 
 impl CommandHandler for ToggleHandler {
@@ -484,8 +485,10 @@ impl CommandHandler for ToggleHandler {
             _ => Vec::new(),
         };
         if targets.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Joueur introuvable.",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.player_not_found",
+                &sender,
+                &[],
             )));
         }
         let mut count = 0;
@@ -503,27 +506,26 @@ impl CommandHandler for ToggleHandler {
                     .save(&format!("{}/sightline.json", s.data_folder));
                 enabled
             });
-            let state = if enabled { "active" } else { "desactive" };
+            let key = if enabled {
+                "sightline.toggle_enabled"
+            } else {
+                "sightline.toggle_disabled"
+            };
             let name = target.get_name();
-            sender.send_message(TextComponent::from_legacy_string(&format!(
-                "&a[sightline] &7Filtrage des plaques {} pour &f{}.",
-                state, name
-            )));
-            target.send_system_message(
-                TextComponent::from_legacy_string(&if enabled {
-                    "&a[sightline] Le filtrage des plaques est reactive pour vous.".to_string()
-                } else {
-                    "&e[sightline] Le filtrage des plaques est desactive pour vous : vous voyez toutes les plaques.".to_string()
-                }),
-                false,
-            );
+            sender.send_message(i18n::msg_sender(key, &sender, &[&name]));
+            let self_key = if enabled {
+                "sightline.self_enabled"
+            } else {
+                "sightline.self_disabled"
+            };
+            target.send_system_message(i18n::msg_player(self_key, target, &[]), false);
             count += 1;
         }
         Ok(count)
     }
 }
 
-/// Construit le sous-arbre `<liste> add|remove|list` pour `excluded`/`included`.
+/// Builds the `<list> add|remove|list` sub-tree for `excluded`/`included`.
 pub fn list_command(list: &'static str) -> CommandNode {
     CommandNode::literal(list)
         .then(
@@ -541,7 +543,7 @@ pub fn list_command(list: &'static str) -> CommandNode {
         .then(CommandNode::literal("list").execute(ListShowHandler { list }))
 }
 
-/// `/sightline <liste> add|remove <bloc>` : modifie une liste de blocs persistante.
+/// `/sightline <list> add|remove <block>`: modifies a persistent block list.
 pub struct ListModifyHandler {
     list: &'static str,
     add: bool,
@@ -556,15 +558,19 @@ impl CommandHandler for ListModifyHandler {
     ) -> Result<i32, CommandError> {
         let raw = crate::arg_string(&args, "block");
         if raw.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Usage : /sightline <excluded|included> <add|remove> <bloc>",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "usage.sightline_list",
+                &sender,
+                &[],
             )));
         }
         let name = normalize_block(&raw);
         if pumpkin_plugin_api::world::resolve_block_state(&name, &[]).is_none() {
-            return Err(CommandError::CommandFailed(TextComponent::text(&format!(
-                "Bloc inconnu : {raw}"
-            ))));
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.unknown_block",
+                &sender,
+                &[&raw],
+            )));
         }
         let (changed, name) = crate::with_state(|s| {
             let set = if self.list == "excluded" {
@@ -585,24 +591,26 @@ impl CommandHandler for ListModifyHandler {
             (changed, name)
         });
         if changed {
-            let action = if self.add { "ajoute a" } else { "retire de" };
-            sender.send_message(TextComponent::from_legacy_string(&format!(
-                "&a[sightline] &f{} &7{} la liste '{}'.",
-                name, action, self.list
-            )));
+            let key = if self.add {
+                "sightline.list_added"
+            } else {
+                "sightline.list_removed"
+            };
+            sender.send_message(i18n::msg_sender(key, &sender, &[&name, self.list]));
             Ok(1)
         } else {
-            let already = if self.add { "deja dans" } else { "absent de" };
-            sender.send_message(TextComponent::from_legacy_string(&format!(
-                "&e[sightline] &f{} &7{} la liste '{}'.",
-                name, already, self.list
-            )));
+            let key = if self.add {
+                "sightline.list_already_present"
+            } else {
+                "sightline.list_not_present"
+            };
+            sender.send_message(i18n::msg_sender(key, &sender, &[&name, self.list]));
             Ok(0)
         }
     }
 }
 
-/// `/sightline <liste> list` : affiche une liste de blocs.
+/// `/sightline <list> list`: displays a block list.
 pub struct ListShowHandler {
     list: &'static str,
 }
@@ -632,21 +640,23 @@ impl CommandHandler for ListShowHandler {
             )
         });
         if empty {
-            sender.send_message(TextComponent::from_legacy_string(&format!(
-                "&7[sightline] La liste '{}' est vide.",
-                self.list
-            )));
+            sender.send_message(i18n::msg_sender(
+                "sightline.list_empty",
+                &sender,
+                &[self.list],
+            ));
         } else {
-            sender.send_message(TextComponent::from_legacy_string(&format!(
-                "&e[sightline] {} : &f{}",
-                self.list, items
-            )));
+            sender.send_message(i18n::msg_sender(
+                "sightline.list_header",
+                &sender,
+                &[self.list, &items],
+            ));
         }
         Ok(1)
     }
 }
 
-/// `/sightline reload` : recharge `sightline.json` depuis le disque.
+/// `/sightline reload`: reloads `sightline.json` from disk.
 pub struct ReloadHandler;
 
 impl CommandHandler for ReloadHandler {
@@ -658,9 +668,7 @@ impl CommandHandler for ReloadHandler {
     ) -> Result<i32, CommandError> {
         let path = settings_path();
         crate::with_state(|s| s.sightline = Settings::load(&path));
-        sender.send_message(TextComponent::from_legacy_string(
-            "&a[sightline] Configuration rechargee.",
-        ));
+        sender.send_message(i18n::msg_sender("sightline.reloaded", &sender, &[]));
         Ok(1)
     }
 }

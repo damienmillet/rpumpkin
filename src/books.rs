@@ -1,65 +1,73 @@
-//! Fonctionnalite "livres" : contenu serveur inscrit dans un livre Minecraft.
+//! "books" feature: server-defined content inscribed in a Minecraft book.
 //!
-//! Le serveur depose des definitions JSON dans `<data_folder>/livres/`.
-//! Chaque fichier decrit un livre (titre, auteur, pages). Un joueur le recoit
-//! via `/livre <id>`. Les pages supportent les couleurs legacy (`&e`, `&l`...)
-//! et les sauts de ligne `\n` (255 caracteres max par page en jeu).
+//! The server places JSON definitions in `<data_folder>/books/`.
+//! Each file describes a book (title, author, pages). A player receives
+//! it via `/book <id>`. Pages support legacy colors (`&e`, `&l`...)
+//! and `\n` line breaks (255 characters max per page in game).
 
 use crate::config;
 
-/// Un livre configurable charge depuis le dossier de donnees.
+/// A configurable book loaded from the data folder.
 #[derive(Default, Clone)]
 pub struct Book {
-    /// Titre affiche du livre.
+    /// Displayed book title.
     pub title: String,
-    /// Auteur affiche du livre.
+    /// Displayed book author.
     pub author: String,
-    /// Contenu des pages, couleurs legacy autorisees.
+    /// Page contents, legacy colors allowed.
     pub pages: Vec<String>,
 }
 
-/// Charge toutes les definitions de livres depuis `<data_folder>/livres/`.
-/// Retourne une map id -> livre, triee pour un listing deterministe.
+/// Loads all book definitions from `<data_folder>/books/`.
+/// Also reads the legacy `<data_folder>/livres/` directory for
+/// backward compatibility. Returns an id -> book map, sorted for
+/// deterministic listing.
 pub fn load_books(data_folder: &str) -> std::collections::BTreeMap<String, Book> {
     let mut books = std::collections::BTreeMap::new();
     if data_folder.is_empty() {
         return books;
     }
-    let dir = format!("{}/livres", data_folder);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return books;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+    for dir_name in ["books", "livres"] {
+        let dir = format!("{}/{}", data_folder, dir_name);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
-        let Ok(content) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        if let Some(book) = parse_book(&content) {
-            books.insert(stem.to_string(), book);
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if let Some(book) = parse_book(&content) {
+                books.insert(stem.to_string(), book);
+            }
         }
     }
     books
 }
 
-/// Parse une definition JSON de livre.
+/// Parses a JSON book definition.
 fn parse_book(content: &str) -> Option<Book> {
     let Ok(serde_json::Value::Object(map)) = serde_json::from_str(content) else {
         return None;
     };
-    let get_str = |key: &str, default: &str| {
-        map.get(key)
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(default)
-            .to_string()
-    };
-    let title = get_str("titre", "Sans titre");
-    let author = get_str("auteur", "Serveur");
+    let title = map
+        .get("title")
+        .or_else(|| map.get("titre"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("Untitled")
+        .to_string();
+    let author = map
+        .get("author")
+        .or_else(|| map.get("auteur"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("Server")
+        .to_string();
     let mut pages = Vec::new();
     match map.get("pages") {
         Some(serde_json::Value::Array(list)) => {
@@ -82,19 +90,19 @@ fn parse_book(content: &str) -> Option<Book> {
     })
 }
 
-/// Liste des ids de livres disponibles, separees par des virgules.
+/// List of available book ids, comma-separated.
 pub fn list_ids(books: &std::collections::BTreeMap<String, Book>) -> String {
     books.keys().cloned().collect::<Vec<_>>().join(", ")
 }
 
-/// Genere le contenu du data component `minecraft:written_book_content`
-/// au format attendu par Pumpkin (voir WrittenBookContentImpl::serialize
-/// dans pumpkin-protocol/src/codec/data_component.rs) :
-/// titre (string reseau), titre filtre (bool), auteur (string reseau),
-/// generation (varint), nombre de pages (varint), puis par page
-/// le composant texte encode en NBT Java (u8 type id + contenu,
-/// sans nom de racine pour >= 1.20.2) suivi d'un bool, et enfin
-/// un bool `resolved`.
+/// Generates the `minecraft:written_book_content` data component content
+/// in the format expected by Pumpkin (see WrittenBookContentImpl::serialize
+/// in pumpkin-protocol/src/codec/data_component.rs):
+/// title (network string), filtered title (bool), author (network string),
+/// generation (varint), page count (varint), then per page
+/// the text component encoded as Java NBT (u8 type id + content,
+/// no root name for >= 1.20.2) followed by a bool, and finally
+/// a `resolved` bool.
 pub fn written_book_content(book: &Book) -> Vec<u8> {
     let mut out = Vec::new();
     write_string(&mut out, &book.title);
@@ -110,13 +118,13 @@ pub fn written_book_content(book: &Book) -> Vec<u8> {
     out
 }
 
-/// Ecrit une string "reseau" Minecraft : longueur en varint puis UTF-8.
+/// Writes a Minecraft "network" string: varint length then UTF-8.
 fn write_string(out: &mut Vec<u8>, value: &str) {
     write_varint(out, value.len() as i32);
     out.extend_from_slice(value.as_bytes());
 }
 
-/// Ecrit un varint Minecraft (LEB128).
+/// Writes a Minecraft varint (LEB128).
 fn write_varint(out: &mut Vec<u8>, value: i32) {
     let mut v = value as u32;
     loop {
@@ -132,9 +140,9 @@ fn write_varint(out: &mut Vec<u8>, value: i32) {
     }
 }
 
-/// Encode une page (string avec eventuels codes couleur legacy) en
-/// composant texte NBT Java, comme TextComponent::encode_for_version :
-/// `TAG_String` (id 8) + longueur u16 big-endian + cesu8.
+/// Encodes a page (string with optional legacy color codes) as a
+/// Java NBT text component, like TextComponent::encode_for_version:
+/// `TAG_String` (id 8) + u16 big-endian length + cesu8.
 fn write_text_component(out: &mut Vec<u8>, text: &str) {
     let converted = convert_legacy(text);
     let java_string = cesu8::to_java_cesu8(&converted);
@@ -144,7 +152,7 @@ fn write_text_component(out: &mut Vec<u8>, text: &str) {
     out.extend_from_slice(&java_string[..len]);
 }
 
-/// Convertit les codes couleur legacy (`&e`, `&l`, `&r`...) en codes section.
+/// Converts legacy color codes (`&e`, `&l`, `&r`...) to section codes.
 fn convert_legacy(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut chars = text.chars();
@@ -168,7 +176,7 @@ fn convert_legacy(text: &str) -> String {
     result
 }
 
-/// Indique si la fonctionnalite est activee dans la configuration.
+/// Returns whether the feature is enabled in the configuration.
 pub fn is_enabled() -> bool {
     crate::with_config(|c| c.enabled(config::FEATURE_BOOKS))
 }

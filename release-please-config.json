@@ -22,9 +22,9 @@
         }
       ],
       "extra-label": "release",
-      "skip-github-release": true,
+      "skip-github-release": false,
       "pull-request-title-pattern": "chore: release ${version}",
-      "pull-request-header": "Release PR générée automatiquement par release-please. Fusionner cette PR déclenche la création du tag et la publication sur le Pumpkin Market."
+      "pull-request-header": "Release PR generated automatically by Release Please. It is eligible for automatic squash merge. Merging it creates the tag and GitHub release, then publishes the WASM to the Pumpkin Market."
     }
   }
 }

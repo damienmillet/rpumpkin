@@ -4,14 +4,7 @@
 
 ## Type of change
 
-<!-- The CI requires at least one type label: bug, enhancement, documentation, release, ci, chore -->
-
-- [ ] `bug` — something isn't working
-- [ ] `enhancement` — new feature or request
-- [ ] `documentation` — docs only
-- [ ] `release` — version bump / release prep
-- [ ] `ci` — CI / automation
-- [ ] `chore` — maintenance
+Set the appropriate label(s) on this PR instead of checking boxes here. The CI requires at least one type label: `bug`, `enhancement`, `documentation`, `release`, `ci`, `chore`.
 
 ## Checklist
 

@@ -19,12 +19,11 @@ use pumpkin_plugin_api::command::{
     Arg, ArgumentType, Command, CommandError, CommandNode, CommandSender, ConsumedArgs, StringType,
 };
 use pumpkin_plugin_api::commands::CommandHandler;
-use pumpkin_plugin_api::events::player::PlayerChatEvent;
-use pumpkin_plugin_api::events::{EventHandler, EventPriority};
+use pumpkin_plugin_api::data_components::DataComponent;
+use pumpkin_plugin_api::events::{EventHandler, EventPriority, EventRef, PlayerChatEvent};
 use pumpkin_plugin_api::permission::{Permission, PermissionDefault, PermissionLevel};
 use pumpkin_plugin_api::permissions::{FS_READ_DATA, FS_WRITE_DATA};
 use pumpkin_plugin_api::text::TextComponent;
-use pumpkin_plugin_api::wit::pumpkin::plugin::data_components::DataComponent;
 use pumpkin_plugin_api::ItemStack;
 use pumpkin_plugin_api::{register_plugin, Context, Plugin, PluginMetadata, Server};
 
@@ -171,7 +170,7 @@ fn legacy(component: &TextComponent, message: &str) -> TextComponent {
 struct RollHandler;
 
 impl CommandHandler for RollHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -215,7 +214,7 @@ fn broadcast_message(server: Server, message: &str) {
 struct MeHandler;
 
 impl CommandHandler for MeHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -236,7 +235,7 @@ impl CommandHandler for MeHandler {
 struct DoHandler;
 
 impl CommandHandler for DoHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -257,7 +256,7 @@ impl CommandHandler for DoHandler {
 struct HrpHandler;
 
 impl CommandHandler for HrpHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -280,7 +279,7 @@ impl CommandHandler for HrpHandler {
 struct FicheSetHandler;
 
 impl CommandHandler for FicheSetHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -316,7 +315,7 @@ impl CommandHandler for FicheSetHandler {
 struct FicheShowHandler;
 
 impl CommandHandler for FicheShowHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -354,7 +353,7 @@ impl CommandHandler for FicheShowHandler {
 struct MetierHandler;
 
 impl CommandHandler for MetierHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -419,7 +418,7 @@ impl CommandHandler for MetierHandler {
 struct RpModeHandler;
 
 impl CommandHandler for RpModeHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -446,7 +445,7 @@ impl CommandHandler for RpModeHandler {
 struct LivreHandler;
 
 impl CommandHandler for LivreHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -471,19 +470,21 @@ impl CommandHandler for LivreHandler {
         };
 
         let stack = ItemStack::new("minecraft:written_book", 1);
-        stack.set_component(
-            DataComponent::WrittenBookContent,
-            &books::written_book_content(&book),
-        );
+        stack
+            .set_component(
+                DataComponent::WrittenBookContent,
+                books::written_book_content(&book),
+            )
+            .await;
         let title = TextComponent::from_legacy_string(&book.title);
-        stack.set_custom_name(Some(title));
+        stack.set_custom_name(Some(title)).await;
 
         let inventory = player.get_inventory().as_inventory();
         let size = inventory.get_size();
         let mut placed = false;
         for slot in 0..size {
             if inventory.get_item(slot).is_none() {
-                inventory.set_item(slot, Some(stack));
+                inventory.set_item(slot, Some(stack)).await;
                 placed = true;
                 break;
             }
@@ -504,7 +505,7 @@ impl CommandHandler for LivreHandler {
 struct LivreListHandler;
 
 impl CommandHandler for LivreListHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -526,24 +527,21 @@ impl CommandHandler for LivreListHandler {
 struct ChatHandler;
 
 impl EventHandler<PlayerChatEvent> for ChatHandler {
-    fn handle(
-        &self,
-        _server: Server,
-        mut event: pumpkin_plugin_api::events::EventData<PlayerChatEvent>,
-    ) -> pumpkin_plugin_api::events::EventData<PlayerChatEvent> {
-        let player_name = event.player.get_name();
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerChatEvent>) {
+        let Ok(mut data) = event.get() else { return };
+        let player_name = data.player.get_name();
         let sheet = sheet_of(&player_name);
         if !sheet.rp_mode {
-            return event;
+            return;
         }
         let display = rp_display_name(&player_name);
-        let message = format!("&f[RP] &7{} &f: {}", display, event.message);
-        for recipient in &event.recipients {
+        let message = format!("&f[RP] &7{} &f: {}", display, data.message);
+        for recipient in &data.recipients {
             let component = TextComponent::from_legacy_string(&message);
             recipient.send_system_message(component, false);
         }
-        event.message = String::new();
-        event
+        data.message = String::new();
+        let _ = event.set(data);
     }
 }
 
@@ -567,7 +565,7 @@ impl Plugin for RPumpkin {
         }
     }
 
-    fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
+    async fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         let data_folder = context.get_data_folder();
         let plugin_config = config::Config::load(&data_folder);
         let loaded_books = books::load_books(&data_folder);
@@ -583,7 +581,7 @@ impl Plugin for RPumpkin {
 
         let chat_enabled = with_config(|c| c.enabled(config::FEATURE_CHAT_RP));
         if chat_enabled {
-            context.register_event_handler(ChatHandler, EventPriority::Normal, true)?;
+            context.register_event_handler(ChatHandler, EventPriority::Normal, true);
         }
 
         if with_config(|c| c.enabled(config::FEATURE_SHEETS)) {
@@ -615,7 +613,9 @@ impl Plugin for RPumpkin {
                         .execute(FicheShowHandler),
                 )
                 .execute(FicheShowHandler);
-            context.register_command(fiche, "rpumpkin:command.sheet");
+            context
+                .register_command(fiche, "rpumpkin:command.sheet".to_string())
+                .await;
         }
 
         if with_config(|c| c.enabled(config::FEATURE_RP_COMMANDS)) {
@@ -630,29 +630,39 @@ impl Plugin for RPumpkin {
                 CommandNode::argument("faces", &ArgumentType::Integer((Some(2), Some(1000))))
                     .execute(RollHandler),
             );
-            context.register_command(roll, "rpumpkin:command.rp");
+            context
+                .register_command(roll, "rpumpkin:command.rp".to_string())
+                .await;
 
             let me = Command::new(&["me".to_string()], "Décrire une action RP").then(
                 CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
                     .execute(MeHandler),
             );
-            context.register_command(me, "rpumpkin:command.rp");
+            context
+                .register_command(me, "rpumpkin:command.rp".to_string())
+                .await;
 
             let do_cmd = Command::new(&["do".to_string()], "Décrire un événement RP").then(
                 CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
                     .execute(DoHandler),
             );
-            context.register_command(do_cmd, "rpumpkin:command.rp");
+            context
+                .register_command(do_cmd, "rpumpkin:command.rp".to_string())
+                .await;
 
             let hrp = Command::new(&["hrp".to_string()], "Message hors-RP").then(
                 CommandNode::argument("message", &ArgumentType::String(StringType::Greedy))
                     .execute(HrpHandler),
             );
-            context.register_command(hrp, "rpumpkin:command.rp");
+            context
+                .register_command(hrp, "rpumpkin:command.rp".to_string())
+                .await;
 
             let rp = Command::new(&["rp".to_string()], "Activer/désactiver le mode RP")
                 .then(CommandNode::argument("state", &ArgumentType::Bool).execute(RpModeHandler));
-            context.register_command(rp, "rpumpkin:command.rp");
+            context
+                .register_command(rp, "rpumpkin:command.rp".to_string())
+                .await;
         }
 
         if with_config(|c| c.enabled(config::FEATURE_METIER)) {
@@ -670,7 +680,9 @@ impl Plugin for RPumpkin {
                 CommandNode::argument("id", &ArgumentType::String(StringType::SingleWord))
                     .execute(MetierHandler),
             );
-            context.register_command(metier, "rpumpkin:command.job");
+            context
+                .register_command(metier, "rpumpkin:command.job".to_string())
+                .await;
         }
 
         if with_config(|c| c.enabled(config::FEATURE_BOOKS)) {
@@ -686,7 +698,9 @@ impl Plugin for RPumpkin {
                         .execute(LivreHandler),
                 )
                 .execute(LivreListHandler);
-            context.register_command(livre, "rpumpkin:command.book");
+            context
+                .register_command(livre, "rpumpkin:command.book".to_string())
+                .await;
         }
 
         if with_config(|c| c.enabled(config::FEATURE_SIGHTLINE)) {
@@ -699,8 +713,8 @@ impl Plugin for RPumpkin {
                 default: PermissionDefault::Op(PermissionLevel::Four),
                 children: vec![],
             })?;
-            context.register_event_handler(sightline::TickHandler, EventPriority::Normal, true)?;
-            context.register_event_handler(sightline::LeaveHandler, EventPriority::Normal, true)?;
+            context.register_event_handler(sightline::TickHandler, EventPriority::Normal, true);
+            context.register_event_handler(sightline::LeaveHandler, EventPriority::Normal, true);
 
             let sightline_cmd = Command::new(
                 &["sightline".to_string()],
@@ -715,7 +729,9 @@ impl Plugin for RPumpkin {
             .then(sightline::list_command("exclude"))
             .then(sightline::list_command("include"))
             .then(CommandNode::literal("reload").execute(sightline::ReloadHandler));
-            context.register_command(sightline_cmd, "rpumpkin:command.sightline");
+            context
+                .register_command(sightline_cmd, "rpumpkin:command.sightline".to_string())
+                .await;
         }
 
         if with_config(|c| c.enabled(config::FEATURE_ALIASES)) {
@@ -734,18 +750,25 @@ impl Plugin for RPumpkin {
 
             let alias_list = with_state(|s| s.aliases.clone());
             for (name, target) in &alias_list {
-                context.register_command(
-                    aliases::alias_command(name, target),
-                    "rpumpkin:command.alias",
-                );
+                context
+                    .register_command(
+                        aliases::alias_command(name, target),
+                        "rpumpkin:command.alias".to_string(),
+                    )
+                    .await;
             }
-            context.register_command(aliases::admin_command(), "rpumpkin:command.alias.admin");
+            context
+                .register_command(
+                    aliases::admin_command(),
+                    "rpumpkin:command.alias.admin".to_string(),
+                )
+                .await;
         }
 
         Ok(())
     }
 
-    fn on_unload(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
+    async fn on_unload(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         save_sheets()?;
         if with_config(|c| c.enabled(config::FEATURE_SIGHTLINE)) {
             for player in context.get_server().get_all_players() {

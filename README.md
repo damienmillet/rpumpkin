@@ -175,13 +175,13 @@ The plugin also requests permissions to access its data folder (`fs.read.data`, 
 
 ## Platform compatibility
 
-The plugin is compiled to WebAssembly (`wasm32-wasip2`): a single `rpumpkin.wasm` runs on every architecture supported by the Pumpkin server — x86_64, ARM64 (Raspberry Pi 5, Apple Silicon). No Pi 5-specific build is needed; only the Pumpkin server binary must be the `aarch64` version.
+The plugin is compiled to WebAssembly (`wasm32-wasip3`): a single `rpumpkin.wasm` runs on every architecture supported by the Pumpkin server — x86_64, ARM64 (Raspberry Pi 5, Apple Silicon). No Pi 5-specific build is needed; only the Pumpkin server binary must be the `aarch64` version.
 
 ### Pumpkin server compatibility
 
-The plugin is built against the Pumpkin `0.2.2+26.3-26.60` plugin API and stays loadable on both supported server releases: `0.2.1+26.3-26.51` and `0.2.2+26.3-26.60`.
+The plugin is built against the Pumpkin `0.3.0+26.4-26.70` plugin API and targets server release `0.3.0+26.4-26.70`.
 
-It uses the v0.1 WIT ABI (`pumpkin:plugin@0.1.0`), which is byte-identical between those two Pumpkin releases, so the compiled component exports `pumpkin:plugin/metadata@0.1.0` and both servers route it to their isolated v0.1 plugin host — no `ApiMismatch`. The CI builds the WASM against both tags on every push/PR (`.github/workflows/ci.yml`, `compat` job), and the extracted component interface of the two builds is identical. Warning: a plugin built against the 0.2.0 API no longer loads on 0.2.1+ servers, because the 0.2.1 server changed some v0.1 event records. Once `pumpkin-plugin-api 0.2.2` is published on crates.io, the git dependency in `Cargo.toml` can be switched back to a version requirement.
+It uses the v0.2 WIT ABI (`pumpkin:plugin@0.2.0`), which is incompatible with the previous v0.1 ABI (`pumpkin:plugin@0.1.0`) used by Pumpkin 0.2.x releases. Plugins built against 0.3.0+ will not load on 0.2.x servers and vice versa. The CI builds the WASM against the supported tag on every push/PR (`.github/workflows/ci.yml`, `compat` job).
 
 ## CI & release pipeline
 
@@ -197,8 +197,8 @@ The whole publication flow is automated with three workflows:
 
 On every pull request. A per-PR concurrency group cancels obsolete runs when new commits are pushed:
 
-- `check` job: `cargo fmt --check`, `cargo clippy --release -- -D warnings`, WASM build (`wasm32-wasip2`) + binary check.
-- `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.2.2+26.3-26.60`, `0.2.1+26.3-26.51`).
+- `check` job: `cargo fmt --check`, `cargo clippy --release -- -D warnings`, WASM build (`wasm32-wasip3`) + binary check.
+- `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.3.0+26.4-26.70`).
 - `labels` job: the PR must carry at least one type label (`bug`, `enhancement`, `documentation`, `release`, `ci`, `chore`).
 - `docs` job: the `<!-- rpumpkin-version: ... -->` marker in `README.md` must match the `version` in `Cargo.toml`.
 
@@ -224,7 +224,7 @@ On a `v*` tag (or manually via `workflow_dispatch` with `version` / `track` / `f
 1. checks that the tag version matches `Cargo.toml` (fails otherwise),
 2. extracts the Pumpkin version from the `pumpkin-plugin-api` dependency tag in `Cargo.toml`,
 3. builds `rpumpkin.wasm`,
-4. creates the GitHub release named **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.2.2+26.3-26.60_0.1.0`) with the WASM attached and auto-generated notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
+4. creates the GitHub release named **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.0+26.4-26.70_0.1.0`) with the WASM attached and auto-generated notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
 5. updates the plugin documentation on the Pumpkin Market (`market/description.md` + `README.md`; best-effort — the step only warns if the Market API endpoint differs),
 6. publishes the version to the Pumpkin Market (`PUT /api/plugins/157`; the track is derived from the tag suffix, `stable` by default), skipping the upload if the version is already published unless `force=true`.
 
@@ -248,16 +248,16 @@ git push origin v0.1.1
 Prerequisites: Rust (via rustup) and the WASI target:
 
 ```bash
-rustup target add wasm32-wasip2
+rustup target add wasm32-wasip3
 cargo build --release
 ```
 
-Place the `target/wasm32-wasip2/release/rpumpkin.wasm` file in the `plugins/` folder of the Pumpkin server.
+Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` folder of the Pumpkin server.
 
 ## Project structure
 
 ```
-├── .cargo/config.toml          # wasm32-wasip2 build target
+├── .cargo/config.toml          # wasm32-wasip3 build target
 ├── .github/
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   └── workflows/              # ci.yml, release-please.yml, release.yml

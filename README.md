@@ -73,7 +73,7 @@ Fields:
 - `author` (default: `Server`) — author shown in the book
 - `pages` — list of strings (or a single string for a single page); legacy color codes supported (`&e`, `&l`, `&o`...), `\n` for a line break. A Minecraft book is limited to 100 pages / 255 characters per page in game.
 
-Books are loaded when the plugin starts. The book `id` is the file name without extension. Legacy files using `titre`/`auteur` fields and the `livres/` directory are still supported for backward compatibility.
+Books are loaded when the plugin starts. The book `id` is the file name without extension.
 
 ### Nametag line of sight (`sightline`)
 
@@ -157,8 +157,6 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
 | `sightline` | Nametags visible only with line of sight (`/sightline`) |
 | `alias` | Configurable command aliases (`aliases.json`, `/alias`) |
 
-Legacy French keys (`fonctionnalites`, `fiches`, `commandes_rp`, `metier`, `livres`) are still accepted when loading existing configurations.
-
 A disabled feature registers neither its commands, nor its permissions, nor its handlers — it is completely absent from the server until re-enabled (persisted data such as `sheets.json` is kept). The configuration is read when the plugin starts.
 
 ## Internationalization (i18n)
@@ -213,6 +211,7 @@ On every pull request. A per-PR concurrency group cancels obsolete runs when new
 - `check` job: `cargo fmt --check`, `cargo clippy --release -- -D warnings`, WASM build (`wasm32-wasip3`) + binary check.
 - `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.3.0+26.4-26.70`).
 - `labels` job: the PR must carry at least one type label (`bug`, `enhancement`, `documentation`, `release`, `ci`, `chore`).
+- `i18n` job: `lang/en.json` and `lang/fr.json` must contain exactly the same translation keys.
 - `docs` job: the `<!-- rpumpkin-version: ... -->` marker in `README.md` must match the `version` in `Cargo.toml`.
 
 Pull requests start from `.github/PULL_REQUEST_TEMPLATE.md`; merging to `main` requires the CI to be green (branch protection).

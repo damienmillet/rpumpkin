@@ -8,7 +8,7 @@
   "error.skin_read": "&cImpossible de lire le skin actuel : %s",
   "error.outfit_requires_composite": "&cL'application de tenue nécessite un composite pré-généré (skins/gen_skins.py) — l'upload automatique sera disponible quand le plugin API exposera un client HTTP",
   "error.inventory_full": "&cInventaire plein. Libérez de la place pour recevoir le livre.",
-  "error.no_books": "&cAucun livre disponible. Placez des fichiers JSON dans plugins/data/rpumpkin/livres/",
+  "error.no_books": "&cAucun livre disponible. Placez des fichiers JSON dans plugins/data/rpumpkin/books/",
   "error.book_not_found": "&cLivre « %s » introuvable. Livres disponibles : %s",
   "error.player_not_found": "&cJoueur introuvable.",
   "error.unknown_block": "&cBloc inconnu : %s",

@@ -19,33 +19,29 @@ pub struct Book {
 }
 
 /// Loads all book definitions from `<data_folder>/books/`.
-/// Also reads the legacy `<data_folder>/livres/` directory for
-/// backward compatibility. Returns an id -> book map, sorted for
-/// deterministic listing.
+/// Returns an id -> book map, sorted for deterministic listing.
 pub fn load_books(data_folder: &str) -> std::collections::BTreeMap<String, Book> {
     let mut books = std::collections::BTreeMap::new();
     if data_folder.is_empty() {
         return books;
     }
-    for dir_name in ["books", "livres"] {
-        let dir = format!("{}/{}", data_folder, dir_name);
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+    let dir = format!("{}/books", data_folder);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return books;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            if let Some(book) = parse_book(&content) {
-                books.insert(stem.to_string(), book);
-            }
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Some(book) = parse_book(&content) {
+            books.insert(stem.to_string(), book);
         }
     }
     books
@@ -58,13 +54,11 @@ fn parse_book(content: &str) -> Option<Book> {
     };
     let title = map
         .get("title")
-        .or_else(|| map.get("titre"))
         .and_then(serde_json::Value::as_str)
         .unwrap_or("Untitled")
         .to_string();
     let author = map
         .get("author")
-        .or_else(|| map.get("auteur"))
         .and_then(serde_json::Value::as_str)
         .unwrap_or("Server")
         .to_string();

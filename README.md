@@ -213,6 +213,7 @@ On every pull request. A per-PR concurrency group cancels obsolete runs when new
 - `check` job: `cargo fmt --check`, `cargo clippy --release -- -D warnings`, WASM build (`wasm32-wasip3`) + binary check.
 - `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.3.0+26.4-26.70`).
 - `labels` job: the PR must carry at least one type label (`bug`, `enhancement`, `documentation`, `release`, `ci`, `chore`).
+- `i18n` job: `lang/en.json` and `lang/fr.json` must contain exactly the same translation keys.
 - `docs` job: the `<!-- rpumpkin-version: ... -->` marker in `README.md` must match the `version` in `Cargo.toml`.
 
 Pull requests start from `.github/PULL_REQUEST_TEMPLATE.md`; merging to `main` requires the CI to be green (branch protection).

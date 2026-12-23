@@ -1,7 +1,7 @@
 # RPumpkin
 
 <!-- x-release-please-start-version -->
-<!-- rpumpkin-version: 0.1.0 -->
+<!-- rpumpkin-version: 0.2.0 -->
 <!-- x-release-please-end -->
 
 [![version](https://img.shields.io/github/v/tag/damienmillet/rpumpkin?label=version)](https://github.com/damienmillet/rpumpkin/releases)

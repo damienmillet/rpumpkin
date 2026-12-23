@@ -3,7 +3,7 @@ name = "rpumpkin"
 version = "0.2.0"
 edition = "2021"
 description = "Solution unifiée pour ajouter des notions de RolePlay Minecraft dans un serveur Pumpkin"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 
 [dependencies]
 pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin", tag = "0.3.0+26.4-26.70" }

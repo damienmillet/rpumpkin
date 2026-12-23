@@ -9,6 +9,10 @@ on:
         description: "Version à publier, sans le 'v' (ex: 0.0.5) — doit correspondre à Cargo.toml"
         required: true
         type: string
+      tag_name:
+        description: "Exact tag created by Release Please; computed from the version when omitted"
+        required: false
+        type: string
       track:
         description: "Track de publication"
         required: true
@@ -48,9 +52,11 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             V="${{ inputs.version }}"
             T="${{ inputs.track }}"
+            TAG_NAME="${{ inputs.tag_name }}"
           else
             TAG="${GITHUB_REF_NAME}"
             V="${TAG#v}"
+            TAG_NAME=""
             case "$TAG" in
               *-alpha) T="alpha" ;;
               *-beta)  T="beta" ;;
@@ -58,7 +64,9 @@ jobs:
             esac
           fi
           V_PURE="${V%%-*}"
-          if [ "$T" = "stable" ]; then TAG_NAME="v$V_PURE"; else TAG_NAME="v$V_PURE-$T"; fi
+          if [ -z "$TAG_NAME" ]; then
+            if [ "$T" = "stable" ]; then TAG_NAME="v$V_PURE"; else TAG_NAME="v$V_PURE-$T"; fi
+          fi
           echo "version=$V_PURE" >> "$GITHUB_OUTPUT"
           echo "track=$T" >> "$GITHUB_OUTPUT"
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
@@ -102,7 +110,7 @@ jobs:
             echo "Release $VERSION" > /tmp/release-notes.md
           fi
 
-      - name: Créer la release GitHub
+      - name: Update the GitHub release with the WASM
         id: gh_release
         uses: softprops/action-gh-release@v2
         with:

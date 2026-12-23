@@ -45,11 +45,26 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      - name: Enable auto-merge on Release Please pull requests
+        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PRS: ${{ steps.release.outputs.prs }}
+        run: |
+          for PR_NUMBER in $(jq -r '.[].number' <<< "$RELEASE_PRS"); do
+            if [ "$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+              echo "Auto-merge already enabled for PR #$PR_NUMBER"
+              continue
+            fi
+            gh pr merge "$PR_NUMBER" --repo "${{ github.repository }}" --squash --auto
+          done
+
       - name: Trigger the Release workflow
         if: ${{ steps.release.outputs.release_created == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
         run: |
           TRACK=stable
           case "$RELEASE_VERSION" in
@@ -58,4 +73,5 @@ jobs:
           esac
           gh workflow run release.yml --repo ${{ github.repository }} --ref ${{ github.ref_name }} \
             -f version="$RELEASE_VERSION" \
-            -f track="$TRACK"
+            -f track="$TRACK" \
+            -f tag_name="$RELEASE_TAG"

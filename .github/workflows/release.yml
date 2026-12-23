@@ -89,6 +89,19 @@ jobs:
       - name: Vérifier le binaire WASM
         run: test -f target/wasm32-wasip3/release/rpumpkin.wasm
 
+      - name: Extraire les notes de release depuis CHANGELOG.md
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { inSection=1; print; next }
+            inSection && /^## \[/ { exit }
+            inSection { print }
+          ' CHANGELOG.md > /tmp/release-notes.md
+          if [ ! -s /tmp/release-notes.md ]; then
+            echo "::warning::Aucune section trouvée dans CHANGELOG.md pour la version $VERSION — notes vides."
+            echo "Release $VERSION" > /tmp/release-notes.md
+          fi
+
       - name: Créer la release GitHub
         id: gh_release
         uses: softprops/action-gh-release@v2
@@ -96,7 +109,7 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag_name }}
           name: ${{ steps.pumpkin.outputs.version }}_${{ steps.meta.outputs.version }}
           files: target/wasm32-wasip3/release/rpumpkin.wasm
-          generate_release_notes: true
+          body_path: /tmp/release-notes.md
           prerelease: ${{ steps.meta.outputs.track != 'stable' }}
           make_latest: ${{ steps.meta.outputs.track == 'stable' }}
 

@@ -73,7 +73,7 @@ Fields:
 - `author` (default: `Server`) — author shown in the book
 - `pages` — list of strings (or a single string for a single page); legacy color codes supported (`&e`, `&l`, `&o`...), `\n` for a line break. A Minecraft book is limited to 100 pages / 255 characters per page in game.
 
-Books are loaded when the plugin starts. The book `id` is the file name without extension. Legacy files using `titre`/`auteur` fields and the `livres/` directory are still supported for backward compatibility.
+Books are loaded when the plugin starts. The book `id` is the file name without extension.
 
 ### Nametag line of sight (`sightline`)
 
@@ -156,8 +156,6 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
 | `books` | `/book` command and server books |
 | `sightline` | Nametags visible only with line of sight (`/sightline`) |
 | `alias` | Configurable command aliases (`aliases.json`, `/alias`) |
-
-Legacy French keys (`fonctionnalites`, `fiches`, `commandes_rp`, `metier`, `livres`) are still accepted when loading existing configurations.
 
 A disabled feature registers neither its commands, nor its permissions, nor its handlers — it is completely absent from the server until re-enabled (persisted data such as `sheets.json` is kept). The configuration is read when the plugin starts.
 

@@ -15,23 +15,6 @@ pub const FEATURE_BOOKS: &str = "books";
 pub const FEATURE_SIGHTLINE: &str = "sightline";
 pub const FEATURE_ALIASES: &str = "alias";
 
-/// Legacy French feature identifiers, accepted when loading existing configs.
-const LEGACY_FEATURE_SHEETS: &str = "fiches";
-const LEGACY_FEATURE_RP_COMMANDS: &str = "commandes_rp";
-const LEGACY_FEATURE_METIER: &str = "metier";
-const LEGACY_FEATURE_BOOKS: &str = "livres";
-
-/// Maps a legacy French feature id to its English equivalent.
-fn normalize_feature_id(id: &str) -> &str {
-    match id {
-        LEGACY_FEATURE_SHEETS => FEATURE_SHEETS,
-        LEGACY_FEATURE_RP_COMMANDS => FEATURE_RP_COMMANDS,
-        LEGACY_FEATURE_METIER => FEATURE_JOB,
-        LEGACY_FEATURE_BOOKS => FEATURE_BOOKS,
-        other => other,
-    }
-}
-
 /// Default values: (id, description, enabled).
 pub const FEATURES: &[(&str, &str, bool)] = &[
     (FEATURE_SHEETS, "Persistent character sheets (/sheet)", true),
@@ -73,10 +56,6 @@ pub struct Config {
 impl Config {
     /// Loads configuration from `<data_folder>/config.json`.
     /// Creates the file with default values if absent or invalid.
-    ///
-    /// Accepts both the current `"features"` key and the legacy
-    /// `"fonctionnalites"` key, and maps legacy French feature ids
-    /// to their English equivalents.
     pub fn load(data_folder: &str) -> Config {
         let mut config = Config::default();
         for (id, _, enabled) in FEATURES {
@@ -88,14 +67,10 @@ impl Config {
         }
         if let Ok(content) = std::fs::read_to_string(&path) {
             if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(&content) {
-                if let Some(serde_json::Value::Object(features)) =
-                    map.get("features").or_else(|| map.get("fonctionnalites"))
-                {
+                if let Some(serde_json::Value::Object(features)) = map.get("features") {
                     for (id, value) in features {
                         if let Some(enabled) = value.as_bool() {
-                            config
-                                .features
-                                .insert(normalize_feature_id(id).to_string(), enabled);
+                            config.features.insert(id.clone(), enabled);
                         }
                     }
                 }

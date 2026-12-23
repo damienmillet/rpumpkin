@@ -5,6 +5,40 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.0](https://github.com/damienmillet/rpumpkin/compare/rpumpkin-v0.1.0...rpumpkin-v0.2.0) (2026-12-23)
+
+
+### Features
+
+* migrate to Pumpkin 0.3.0+26.4-26.70 (API v0.2, WASI 0.3) ([#27](https://github.com/damienmillet/rpumpkin/issues/27)) ([328bb05](https://github.com/damienmillet/rpumpkin/commit/328bb05fd7705879e58f2b27e814255227c53a8f)), refs [#26](https://github.com/damienmillet/rpumpkin/issues/26)
+* replace manual version workflow with release-please ([#20](https://github.com/damienmillet/rpumpkin/issues/20)) ([0ec8ff4](https://github.com/damienmillet/rpumpkin/commit/0ec8ff4d47bc8047c0749aab66bbc9f477b88ae4))
+* translate codebase to English and add native i18n system ([#29](https://github.com/damienmillet/rpumpkin/issues/29)) ([c570bbe](https://github.com/damienmillet/rpumpkin/commit/c570bbe625017c9c621caabbe0db16b75588862a)), refs [#28](https://github.com/damienmillet/rpumpkin/issues/28)
+
+
+### Refactoring
+
+* remove backward compatibility for French identifiers ([#31](https://github.com/damienmillet/rpumpkin/issues/31)) ([8063dda](https://github.com/damienmillet/rpumpkin/commit/8063ddae703931081a62a7b00caaa10fd4fd56fd))
+
+
+### Documentation
+
+* sync README with actual plugin behavior ([#25](https://github.com/damienmillet/rpumpkin/issues/25)) ([059d1f3](https://github.com/damienmillet/rpumpkin/commit/059d1f354219fdbd720320bab84850d6bee0d929))
+
+
+### CI
+
+* add i18n key-parity check between lang/en.json and lang/fr.json ([#32](https://github.com/damienmillet/rpumpkin/issues/32)) ([e2c8459](https://github.com/damienmillet/rpumpkin/commit/e2c84593a0fb4655bf5a04a2c53dc147b31ac846))
+* bump release-please-action from v4 to v5.0.4 ([#40](https://github.com/damienmillet/rpumpkin/issues/40)) ([dd1bcae](https://github.com/damienmillet/rpumpkin/commit/dd1bcae583b42b286985610163f6b2871ef7498f))
+* chain release-please releases to the release workflow ([#34](https://github.com/damienmillet/rpumpkin/issues/34)) ([9c84c36](https://github.com/damienmillet/rpumpkin/commit/9c84c36f34d530d0273fc78362969dba68edcc10))
+* run pull requests only with concurrency ([#22](https://github.com/damienmillet/rpumpkin/issues/22)) ([2879146](https://github.com/damienmillet/rpumpkin/commit/28791466e1de32c90d2974cdd678e0affa5b99f1))
+* skip release-please PRs in CI and gate Release Please on merged PRs ([#38](https://github.com/damienmillet/rpumpkin/issues/38)) ([65862ca](https://github.com/damienmillet/rpumpkin/commit/65862ca11b60f6fde478345534fc38228b4dae36))
+
+
+### Miscellaneous
+
+* release 0.1.0 ([#23](https://github.com/damienmillet/rpumpkin/issues/23)) ([ef6fde9](https://github.com/damienmillet/rpumpkin/commit/ef6fde90d25b134bd349835f8b068b9798370faf))
+* replace PR template type checkboxes with label instructions ([#36](https://github.com/damienmillet/rpumpkin/issues/36)) ([507deca](https://github.com/damienmillet/rpumpkin/commit/507deca0a0f5b054293a7192538fa904c2533147))
+
 ## [0.1.0](https://github.com/damienmillet/rpumpkin/compare/rpumpkin-v0.0.4...rpumpkin-v0.1.0) (2026-12-21)
 
 

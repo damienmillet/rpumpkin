@@ -202,7 +202,7 @@ The whole publication flow is automated with three workflows:
 |------|----------|---------|
 | PR validation | `.github/workflows/ci.yml` | every pull request |
 | Release PR | `.github/workflows/release-please.yml` | every push on `main` (conventional commits) |
-| Release + Market publish | `.github/workflows/release.yml` | every `v*` tag (created by release-please on merge) |
+| Release + Market publish | `.github/workflows/release.yml` | every `v*` tag, or dispatched by `release-please.yml` once a release is created |
 
 ### 1. PR validation (`ci.yml`)
 
@@ -227,11 +227,11 @@ When new releasable commits are found, release-please creates (or updates) a **R
 3. regenerates `CHANGELOG.md` from the conventional commits,
 4. updates `.release-please-manifest.json`.
 
-Merging the Release PR creates the git tag `vX.Y.Z` (no GitHub release yet — `skip-github-release` is set), which triggers the Release workflow.
+Merging the Release PR makes release-please create the git tag `vX.Y.Z` and the GitHub release, then `release-please.yml` dispatches the Release workflow via `workflow_dispatch`. This indirection is required because a tag pushed with `GITHUB_TOKEN` does not trigger other workflows.
 
 ### 3. Release (`release.yml`)
 
-On a `v*` tag (or manually via `workflow_dispatch` with `version` / `track` / `force`):
+On a `v*` tag, or via `workflow_dispatch` with `version` / `track` / `force` (manually, or automatically dispatched by `release-please.yml` right after release-please creates a release):
 
 1. checks that the tag version matches `Cargo.toml` (fails otherwise),
 2. extracts the Pumpkin version from the `pumpkin-plugin-api` dependency tag in `Cargo.toml`,

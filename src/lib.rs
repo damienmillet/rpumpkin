@@ -1,14 +1,15 @@
-//! RPumpkin — RolePlay unifié pour serveurs Pumpkin.
+//! RPumpkin — Unified RolePlay for Pumpkin servers.
 //!
-//! Fournit des fiches de personnage persistantes, un chat RP (HRP/RP),
-//! des commandes RolePlay (/roll, /me, /do, /hrp, /sheet), des tenues
-//! de métier avec conservation de la tête du joueur (/job), des plaques
-//! de nom visibles uniquement en ligne de vue (/sightline) et des alias
-//! de commandes configurables (/alias, aliases.json).
+//! Provides persistent character sheets, RP chat (HRP/RP),
+//! RolePlay commands (/roll, /me, /do, /hrp, /sheet), job outfits
+//! with player head preservation (/job), nametags visible only
+//! with line of sight (/sightline) and configurable command
+//! aliases (/alias, aliases.json).
 
 pub mod aliases;
 pub mod books;
 pub mod config;
+pub mod i18n;
 pub mod sightline;
 pub mod skins;
 
@@ -27,32 +28,32 @@ use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::ItemStack;
 use pumpkin_plugin_api::{register_plugin, Context, Plugin, PluginMetadata, Server};
 
-/// Fiche de personnage d'un joueur.
+/// A player's character sheet.
 #[derive(Default, Clone)]
 struct CharacterSheet {
-    /// Nom du personnage (nom RP). Vide = non défini.
+    /// Character name (RP name). Empty = not set.
     name: String,
-    /// Description / histoire du personnage.
+    /// Character description / backstory.
     description: String,
-    /// Métier du personnage.
+    /// Character job.
     job: String,
-    /// Mode RP actif (`true` = messages formatés RP, `false` = chat normal).
+    /// RP mode active (`true` = RP-formatted messages, `false` = normal chat).
     rp_mode: bool,
 }
 
-/// État global du plugin, protégé par un mutex.
+/// Global plugin state, protected by a mutex.
 struct State {
-    /// Fiches indexées par nom de compte Minecraft.
+    /// Sheets indexed by Minecraft account name.
     sheets: HashMap<String, CharacterSheet>,
-    /// Chemin du dossier de données persistantes.
+    /// Path to the persistent data folder.
     data_folder: String,
-    /// Configuration des fonctionnalités.
+    /// Feature configuration.
     plugin_config: config::Config,
-    /// Livres chargés depuis `<data_folder>/livres/`.
+    /// Books loaded from `<data_folder>/books/`.
     books: std::collections::BTreeMap<String, books::Book>,
-    /// Paramètres de la fonctionnalité "sightline" (`sightline.json`).
+    /// Settings for the "sightline" feature (`sightline.json`).
     sightline: sightline::Settings,
-    /// Alias de commandes chargés depuis `<data_folder>/aliases.json`.
+    /// Command aliases loaded from `<data_folder>/aliases.json`.
     aliases: std::collections::BTreeMap<String, String>,
 }
 
@@ -74,7 +75,7 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
     f(guard.as_mut().unwrap())
 }
 
-/// Accès en lecture à la configuration des fonctionnalités.
+/// Read access to the feature configuration.
 pub fn with_config<R>(f: impl FnOnce(&config::Config) -> R) -> R {
     with_state(|s| f(&s.plugin_config))
 }
@@ -160,12 +161,7 @@ fn arg_string(args: &ConsumedArgs, key: &str) -> String {
     }
 }
 
-fn legacy(component: &TextComponent, message: &str) -> TextComponent {
-    let _ = component;
-    TextComponent::from_legacy_string(message)
-}
-
-// --- Commandes ---
+// --- Commands ---
 
 struct RollHandler;
 
@@ -173,18 +169,16 @@ impl CommandHandler for RollHandler {
     async fn handle(
         &self,
         sender: CommandSender,
-        _server: Server,
+        server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let faces = arg_string(&args, "faces").parse::<u32>().unwrap_or(100);
         let faces = faces.clamp(2, 1000);
         let result = pseudo_random(1, faces);
         let name = sender.get_name();
-        let message = format!(
-            "&e{} &7lance un dé à &e{}&7 faces : &6{}",
-            name, faces, result
-        );
-        broadcast_message(_server, &message);
+        let faces_str = faces.to_string();
+        let result_str = result.to_string();
+        broadcast_message(&server, "roll.result", &[&name, &faces_str, &result_str]);
         Ok(0)
     }
 }
@@ -204,9 +198,10 @@ fn pseudo_random(min: u32, max: u32) -> u32 {
     min + t.wrapping_mul(2654435761).wrapping_add(ticks) % (max - min + 1)
 }
 
-fn broadcast_message(server: Server, message: &str) {
+/// Broadcasts a translated message to all players, each in their own locale.
+fn broadcast_message(server: &Server, key: &str, args: &[&str]) {
     for player in server.get_all_players() {
-        let component = TextComponent::from_legacy_string(message);
+        let component = i18n::msg_player(key, &player, args);
         player.send_system_message(component, false);
     }
 }
@@ -222,12 +217,14 @@ impl CommandHandler for MeHandler {
     ) -> Result<i32, CommandError> {
         let action = arg_string(&args, "action");
         if action.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Usage : /me <action>",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "usage.me",
+                &sender,
+                &[],
             )));
         }
         let display = rp_display_name(&sender.get_name());
-        broadcast_message(server, &format!("&7* {} {} &7*", display, action));
+        broadcast_message(&server, "chat.me_format", &[&display, &action]);
         Ok(0)
     }
 }
@@ -243,12 +240,14 @@ impl CommandHandler for DoHandler {
     ) -> Result<i32, CommandError> {
         let action = arg_string(&args, "action");
         if action.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Usage : /do <action>",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "usage.do",
+                &sender,
+                &[],
             )));
         }
         let display = rp_display_name(&sender.get_name());
-        broadcast_message(server, &format!("&7&o[RP] &f{} &7&o: {}", display, action));
+        broadcast_message(&server, "chat.do_format", &[&display, &action]);
         Ok(0)
     }
 }
@@ -264,21 +263,21 @@ impl CommandHandler for HrpHandler {
     ) -> Result<i32, CommandError> {
         let message = arg_string(&args, "message");
         if message.is_empty() {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Usage : /hrp <message>",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "usage.hrp",
+                &sender,
+                &[],
             )));
         }
-        broadcast_message(
-            server,
-            &format!("&8&o[HRP] &7{} : &8{}", sender.get_name(), message),
-        );
+        let name = sender.get_name();
+        broadcast_message(&server, "chat.hrp_format", &[&name, &message]);
         Ok(0)
     }
 }
 
-struct FicheSetHandler;
+struct SheetSetHandler;
 
-impl CommandHandler for FicheSetHandler {
+impl CommandHandler for SheetSetHandler {
     async fn handle(
         &self,
         sender: CommandSender,
@@ -295,26 +294,30 @@ impl CommandHandler for FicheSetHandler {
                     "job" => sheet.job = value,
                     "description" => sheet.description = value,
                     _ => {
-                        return Err(CommandError::CommandFailed(TextComponent::text(
-                            "Champ inconnu. Champs : name, job, description",
+                        return Err(CommandError::CommandFailed(i18n::msg_sender(
+                            "error.unknown_field",
+                            &sender,
+                            &[],
                         )))
                     }
                 }
                 set_sheet(&player, sheet);
                 let _ = save_sheets();
-                sender.send_message(TextComponent::text("Fiche mise à jour."));
+                sender.send_message(i18n::msg_sender("sheet.updated", &sender, &[]));
                 Ok(0)
             }
-            _ => Err(CommandError::CommandFailed(TextComponent::text(
-                "Champ invalide.",
+            _ => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.invalid_field",
+                &sender,
+                &[],
             ))),
         }
     }
 }
 
-struct FicheShowHandler;
+struct SheetShowHandler;
 
-impl CommandHandler for FicheShowHandler {
+impl CommandHandler for SheetShowHandler {
     async fn handle(
         &self,
         sender: CommandSender,
@@ -326,33 +329,36 @@ impl CommandHandler for FicheShowHandler {
             _ => sender.get_name(),
         };
         let sheet = sheet_of(&target);
+        let locale = i18n::locale_of_sender(&sender);
+        let not_set = i18n::tr("sheet.not_set", locale, &[]);
         let name = if sheet.name.is_empty() {
-            "(non défini)"
+            not_set.clone()
         } else {
-            &sheet.name
+            sheet.name.clone()
         };
         let job = if sheet.job.is_empty() {
-            "(non défini)"
+            not_set.clone()
         } else {
-            &sheet.job
+            sheet.job.clone()
         };
         let description = if sheet.description.is_empty() {
-            "(non définie)"
+            not_set
         } else {
-            &sheet.description
+            sheet.description.clone()
         };
-        let text = format!(
-            "&6--- Fiche de {} ---\n&7Nom : &f{}\n&7Métier : &f{}\n&7Description : &f{}",
-            target, name, job, description
-        );
-        sender.send_message(legacy(&TextComponent::text(""), &text));
+        let title = i18n::tr("sheet.title", locale, &[&target]);
+        let name_line = i18n::tr("sheet.name", locale, &[&name]);
+        let job_line = i18n::tr("sheet.job", locale, &[&job]);
+        let desc_line = i18n::tr("sheet.description", locale, &[&description]);
+        let text = format!("{title}\n{name_line}\n{job_line}\n{desc_line}");
+        sender.send_message(TextComponent::from_legacy_string(&text));
         Ok(0)
     }
 }
 
-struct MetierHandler;
+struct JobHandler;
 
-impl CommandHandler for MetierHandler {
+impl CommandHandler for JobHandler {
     async fn handle(
         &self,
         sender: CommandSender,
@@ -360,21 +366,24 @@ impl CommandHandler for MetierHandler {
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let Some(player) = sender.as_player() else {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Cette commande est réservée aux joueurs.",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.player_only",
+                &sender,
+                &[],
             )));
         };
-        let metier = arg_string(&args, "id");
-        let Some(outfit_file) = skins::outfit_file(&metier) else {
-            let known = skins::METIERS
+        let job = arg_string(&args, "id");
+        let Some(outfit_file) = skins::outfit_file(&job) else {
+            let known = skins::JOBS
                 .iter()
                 .map(|(m, _)| *m)
                 .collect::<Vec<_>>()
                 .join(", ");
-            return Err(CommandError::CommandFailed(TextComponent::text(&format!(
-                "Métier inconnu. Métiers disponibles : {}",
-                known
-            ))));
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.unknown_job",
+                &sender,
+                &[&known],
+            )));
         };
 
         let (data_folder, outfit_png) = with_state(|s| {
@@ -384,33 +393,33 @@ impl CommandHandler for MetierHandler {
             )
         });
         let _outfit_png: Vec<u8> = outfit_png.map_err(|e| {
-            CommandError::CommandFailed(TextComponent::text(&format!(
-                "Tenue « {} » introuvable dans le dossier de données ({}) — \
-                 placez-y le PNG généré par skins/gen_skins.py",
-                metier, e
-            )))
+            let err = e.to_string();
+            CommandError::CommandFailed(i18n::msg_sender(
+                "error.outfit_not_found",
+                &sender,
+                &[&job, &err],
+            ))
         })?;
 
         let Some(skin) = player.get_skin() else {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Skin du joueur introuvable.",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.skin_not_found",
+                &sender,
+                &[],
             )));
         };
         let _ = data_folder;
         let skin_url = skins::extract_skin_url(&skin).map_err(|e| {
-            CommandError::CommandFailed(TextComponent::text(&format!(
-                "Impossible de lire le skin actuel : {}",
-                e
-            )))
+            CommandError::CommandFailed(i18n::msg_sender("error.skin_read", &sender, &[&e]))
         })?;
-        // Le téléchargement du PNG du joueur et l'upload mineskin nécessitent
-        // un client HTTP, non exposé par le plugin API 0.2. Le composite doit
-        // être pré-généré hors-ligne : voir skins/gen_skins.py.
+        // Downloading the player's PNG and uploading to mineskin requires
+        // an HTTP client, not exposed by the plugin API. The composite must
+        // be pre-generated offline: see skins/gen_skins.py.
         let _ = skin_url;
-        Err(CommandError::CommandFailed(TextComponent::text(
-            "L'application de tenue nécessite un composite pré-généré \
-             (skins/gen_skins.py) — l'upload automatique sera disponible \
-             quand le plugin API exposera un client HTTP",
+        Err(CommandError::CommandFailed(i18n::msg_sender(
+            "error.outfit_requires_composite",
+            &sender,
+            &[],
         )))
     }
 }
@@ -434,17 +443,21 @@ impl CommandHandler for RpModeHandler {
         sheet.rp_mode = enable;
         set_sheet(&player, sheet);
         let _ = save_sheets();
-        let state = if enable { "activé" } else { "désactivé" };
-        sender.send_message(TextComponent::text(&format!("Mode RP {}.", state)));
+        let key = if enable {
+            "rp_mode.enabled"
+        } else {
+            "rp_mode.disabled"
+        };
+        sender.send_message(i18n::msg_sender(key, &sender, &[]));
         Ok(0)
     }
 }
 
-// --- Livres configurables ---
+// --- Configurable books ---
 
-struct LivreHandler;
+struct BookHandler;
 
-impl CommandHandler for LivreHandler {
+impl CommandHandler for BookHandler {
     async fn handle(
         &self,
         sender: CommandSender,
@@ -452,20 +465,28 @@ impl CommandHandler for LivreHandler {
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let Some(player) = sender.as_player() else {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Cette commande est réservée aux joueurs.",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.player_only",
+                &sender,
+                &[],
             )));
         };
         let id = arg_string(&args, "id");
         let book = with_state(|s| s.books.get(&id).cloned());
         let Some(book) = book else {
             let known = with_state(|s| books::list_ids(&s.books));
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                &if known.is_empty() {
-                    "Aucun livre disponible. Placez des fichiers JSON dans plugins/data/rpumpkin/livres/".into()
-                } else {
-                    format!("Livre « {id} » introuvable. Livres disponibles : {known}")
-                },
+            let key = if known.is_empty() {
+                "error.no_books"
+            } else {
+                "error.book_not_found"
+            };
+            let args: Vec<&str> = if known.is_empty() {
+                vec![]
+            } else {
+                vec![&id, &known]
+            };
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                key, &sender, &args,
             )));
         };
 
@@ -490,21 +511,20 @@ impl CommandHandler for LivreHandler {
             }
         }
         if !placed {
-            return Err(CommandError::CommandFailed(TextComponent::text(
-                "Inventaire plein. Libérez de la place pour recevoir le livre.",
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.inventory_full",
+                &sender,
+                &[],
             )));
         }
-        sender.send_message(TextComponent::text(&format!(
-            "Vous avez reçu le livre « {} ».",
-            book.title
-        )));
+        sender.send_message(i18n::msg_sender("book.received", &sender, &[&book.title]));
         Ok(0)
     }
 }
 
-struct LivreListHandler;
+struct BookListHandler;
 
-impl CommandHandler for LivreListHandler {
+impl CommandHandler for BookListHandler {
     async fn handle(
         &self,
         sender: CommandSender,
@@ -512,17 +532,22 @@ impl CommandHandler for LivreListHandler {
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
         let known = with_state(|s| books::list_ids(&s.books));
-        let message = if known.is_empty() {
-            "Aucun livre disponible.".to_string()
+        let key = if known.is_empty() {
+            "book.list_empty"
         } else {
-            format!("Livres disponibles : {known}")
+            "book.list"
         };
-        sender.send_message(TextComponent::text(&message));
+        let args: Vec<&str> = if known.is_empty() {
+            vec![]
+        } else {
+            vec![&known]
+        };
+        sender.send_message(i18n::msg_sender(key, &sender, &args));
         Ok(0)
     }
 }
 
-// --- Chat RP : formatte les messages des joueurs en mode RP ---
+// --- RP chat: formats messages from players in RP mode ---
 
 struct ChatHandler;
 
@@ -535,9 +560,9 @@ impl EventHandler<PlayerChatEvent> for ChatHandler {
             return;
         }
         let display = rp_display_name(&player_name);
-        let message = format!("&f[RP] &7{} &f: {}", display, data.message);
         for recipient in &data.recipients {
-            let component = TextComponent::from_legacy_string(&message);
+            let component =
+                i18n::msg_player("chat.rp_format", recipient, &[&display, &data.message]);
             recipient.send_system_message(component, false);
         }
         data.message = String::new();
@@ -559,13 +584,15 @@ impl Plugin for RPumpkin {
             name: "rpumpkin".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             authors: vec!["damienmillet".into()],
-            description: "Notions de RolePlay unifiées pour serveur Pumpkin".into(),
+            description: "Unified RolePlay features for Pumpkin servers".into(),
             dependencies: vec![],
             permissions: vec![FS_READ_DATA.into(), FS_WRITE_DATA.into()],
         }
     }
 
     async fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
+        i18n::load();
+
         let data_folder = context.get_data_folder();
         let plugin_config = config::Config::load(&data_folder);
         let loaded_books = books::load_books(&data_folder);
@@ -587,12 +614,12 @@ impl Plugin for RPumpkin {
         if with_config(|c| c.enabled(config::FEATURE_SHEETS)) {
             context.register_permission(&Permission {
                 node: "rpumpkin:command.sheet".into(),
-                description: "Gérer sa fiche de personnage RP".into(),
+                description: "Manage your RP character sheet".into(),
                 default: PermissionDefault::Allow,
                 children: vec![],
             })?;
 
-            let fiche = Command::new(&["sheet".to_string()], "Gérer sa fiche de personnage RP")
+            let sheet_cmd = Command::new(&["sheet".to_string()], "Manage your RP character sheet")
                 .then(
                     CommandNode::literal("set").then(
                         CommandNode::argument(
@@ -604,29 +631,29 @@ impl Plugin for RPumpkin {
                                 "value",
                                 &ArgumentType::String(StringType::Greedy),
                             )
-                            .execute(FicheSetHandler),
+                            .execute(SheetSetHandler),
                         ),
                     ),
                 )
                 .then(
                     CommandNode::argument("player", &ArgumentType::String(StringType::SingleWord))
-                        .execute(FicheShowHandler),
+                        .execute(SheetShowHandler),
                 )
-                .execute(FicheShowHandler);
+                .execute(SheetShowHandler);
             context
-                .register_command(fiche, "rpumpkin:command.sheet".to_string())
+                .register_command(sheet_cmd, "rpumpkin:command.sheet".to_string())
                 .await;
         }
 
         if with_config(|c| c.enabled(config::FEATURE_RP_COMMANDS)) {
             context.register_permission(&Permission {
                 node: "rpumpkin:command.rp".into(),
-                description: "Commandes RolePlay (roll, me, do, hrp)".into(),
+                description: "RolePlay commands (roll, me, do, hrp)".into(),
                 default: PermissionDefault::Allow,
                 children: vec![],
             })?;
 
-            let roll = Command::new(&["roll".to_string()], "Lancer un dé").then(
+            let roll = Command::new(&["roll".to_string()], "Roll a die").then(
                 CommandNode::argument("faces", &ArgumentType::Integer((Some(2), Some(1000))))
                     .execute(RollHandler),
             );
@@ -634,7 +661,7 @@ impl Plugin for RPumpkin {
                 .register_command(roll, "rpumpkin:command.rp".to_string())
                 .await;
 
-            let me = Command::new(&["me".to_string()], "Décrire une action RP").then(
+            let me = Command::new(&["me".to_string()], "Describe an RP action").then(
                 CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
                     .execute(MeHandler),
             );
@@ -642,7 +669,7 @@ impl Plugin for RPumpkin {
                 .register_command(me, "rpumpkin:command.rp".to_string())
                 .await;
 
-            let do_cmd = Command::new(&["do".to_string()], "Décrire un événement RP").then(
+            let do_cmd = Command::new(&["do".to_string()], "Describe an RP event").then(
                 CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
                     .execute(DoHandler),
             );
@@ -650,7 +677,7 @@ impl Plugin for RPumpkin {
                 .register_command(do_cmd, "rpumpkin:command.rp".to_string())
                 .await;
 
-            let hrp = Command::new(&["hrp".to_string()], "Message hors-RP").then(
+            let hrp = Command::new(&["hrp".to_string()], "Out-of-character message").then(
                 CommandNode::argument("message", &ArgumentType::String(StringType::Greedy))
                     .execute(HrpHandler),
             );
@@ -658,48 +685,48 @@ impl Plugin for RPumpkin {
                 .register_command(hrp, "rpumpkin:command.rp".to_string())
                 .await;
 
-            let rp = Command::new(&["rp".to_string()], "Activer/désactiver le mode RP")
+            let rp = Command::new(&["rp".to_string()], "Toggle RP mode")
                 .then(CommandNode::argument("state", &ArgumentType::Bool).execute(RpModeHandler));
             context
                 .register_command(rp, "rpumpkin:command.rp".to_string())
                 .await;
         }
 
-        if with_config(|c| c.enabled(config::FEATURE_METIER)) {
+        if with_config(|c| c.enabled(config::FEATURE_JOB)) {
             context.register_permission(&Permission {
                 node: "rpumpkin:command.job".into(),
-                description: "Choisir sa tenue de métier".into(),
+                description: "Choose your job outfit".into(),
                 default: PermissionDefault::Allow,
                 children: vec![],
             })?;
-            let metier = Command::new(
+            let job_cmd = Command::new(
                 &["job".to_string()],
-                "Choisir sa tenue de métier (tête conservée)",
+                "Choose your job outfit (head preserved)",
             )
             .then(
                 CommandNode::argument("id", &ArgumentType::String(StringType::SingleWord))
-                    .execute(MetierHandler),
+                    .execute(JobHandler),
             );
             context
-                .register_command(metier, "rpumpkin:command.job".to_string())
+                .register_command(job_cmd, "rpumpkin:command.job".to_string())
                 .await;
         }
 
         if with_config(|c| c.enabled(config::FEATURE_BOOKS)) {
             context.register_permission(&Permission {
                 node: "rpumpkin:command.book".into(),
-                description: "Recevoir un livre configurable côté serveur".into(),
+                description: "Receive a server-configurable book".into(),
                 default: PermissionDefault::Allow,
                 children: vec![],
             })?;
-            let livre = Command::new(&["book".to_string()], "Recevoir un livre serveur")
+            let book_cmd = Command::new(&["book".to_string()], "Receive a server book")
                 .then(
                     CommandNode::argument("id", &ArgumentType::String(StringType::SingleWord))
-                        .execute(LivreHandler),
+                        .execute(BookHandler),
                 )
-                .execute(LivreListHandler);
+                .execute(BookListHandler);
             context
-                .register_command(livre, "rpumpkin:command.book".to_string())
+                .register_command(book_cmd, "rpumpkin:command.book".to_string())
                 .await;
         }
 
@@ -709,7 +736,7 @@ impl Plugin for RPumpkin {
 
             context.register_permission(&Permission {
                 node: "rpumpkin:command.sightline".into(),
-                description: "Gérer la visibilité des plaques de nom (/sightline)".into(),
+                description: "Manage nametag visibility (/sightline)".into(),
                 default: PermissionDefault::Op(PermissionLevel::Four),
                 children: vec![],
             })?;
@@ -718,7 +745,7 @@ impl Plugin for RPumpkin {
 
             let sightline_cmd = Command::new(
                 &["sightline".to_string()],
-                "Gérer la visibilité des plaques de nom (ligne de vue)",
+                "Manage nametag visibility (line of sight)",
             )
             .then(
                 CommandNode::literal("toggle").then(
@@ -737,13 +764,13 @@ impl Plugin for RPumpkin {
         if with_config(|c| c.enabled(config::FEATURE_ALIASES)) {
             context.register_permission(&Permission {
                 node: "rpumpkin:command.alias".into(),
-                description: "Utiliser les alias de commandes".into(),
+                description: "Use command aliases".into(),
                 default: PermissionDefault::Allow,
                 children: vec![],
             })?;
             context.register_permission(&Permission {
                 node: "rpumpkin:command.alias.admin".into(),
-                description: "Gérer les alias de commandes (/alias)".into(),
+                description: "Manage command aliases (/alias)".into(),
                 default: PermissionDefault::Op(PermissionLevel::Four),
                 children: vec![],
             })?;

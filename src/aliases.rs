@@ -123,27 +123,35 @@ pub fn save_aliases(data_folder: &str, aliases: &BTreeMap<String, String>) -> Re
 
 /// Execute `command` via le dispatcher du serveur, comme si l'expediteur
 /// l'avait tapee lui-meme. Protege contre les alias recursifs.
-pub fn execute_as(
+pub async fn execute_as(
     sender: &CommandSender,
     server: &Server,
     command: &str,
 ) -> Result<(), CommandError> {
-    DEPTH.with(|depth| {
+    let depth_check = DEPTH.with(|depth| {
         let current = depth.get();
         if current >= MAX_DEPTH {
-            return Err(CommandError::CommandFailed(TextComponent::text(
+            Err(CommandError::CommandFailed(TextComponent::text(
                 "Alias trop imbriques (boucle detectee), execution annulee.",
-            )));
+            )))
+        } else {
+            depth.set(current + 1);
+            Ok(())
         }
-        depth.set(current + 1);
-        let exec_sender = match sender.as_player() {
-            Some(player) => ExecSender::Player(player),
-            None => ExecSender::Console,
-        };
-        server.execute_command(command, exec_sender);
-        depth.set(current);
-        Ok(())
-    })
+    });
+    depth_check?;
+    let exec_sender = match sender.as_player() {
+        Some(player) => ExecSender::Player(player),
+        None => ExecSender::Console,
+    };
+    server
+        .execute_command(command.to_string(), exec_sender)
+        .await;
+    DEPTH.with(|depth| {
+        let current = depth.get();
+        depth.set(current - 1);
+    });
+    Ok(())
 }
 
 /// Construit la commande `/<name>` d'un alias, avec un argument greedy
@@ -192,7 +200,7 @@ pub struct AliasHandler {
 }
 
 impl CommandHandler for AliasHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
@@ -211,7 +219,7 @@ impl CommandHandler for AliasHandler {
         } else {
             format!("{} {}", target, extra)
         };
-        execute_as(&sender, &server, &command)?;
+        execute_as(&sender, &server, &command).await?;
         Ok(1)
     }
 }
@@ -220,7 +228,7 @@ impl CommandHandler for AliasHandler {
 pub struct AliasListHandler;
 
 impl CommandHandler for AliasListHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -247,7 +255,7 @@ impl CommandHandler for AliasListHandler {
 pub struct AliasAddHandler;
 
 impl CommandHandler for AliasAddHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -300,7 +308,7 @@ impl CommandHandler for AliasAddHandler {
 pub struct AliasRemoveHandler;
 
 impl CommandHandler for AliasRemoveHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -336,7 +344,7 @@ impl CommandHandler for AliasRemoveHandler {
 pub struct AliasReloadHandler;
 
 impl CommandHandler for AliasReloadHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,

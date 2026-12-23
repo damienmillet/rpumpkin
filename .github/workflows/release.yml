@@ -38,7 +38,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-wasip2
+          targets: wasm32-wasip3
 
       - uses: Swatinem/rust-cache@v2
 
@@ -83,11 +83,11 @@ jobs:
           echo "version=$PUMPKIN_VERSION" >> "$GITHUB_OUTPUT"
           echo "Version Pumpkin détectée : $PUMPKIN_VERSION"
 
-      - name: Build (wasm32-wasip2)
+      - name: Build (wasm32-wasip3)
         run: cargo build --release
 
       - name: Vérifier le binaire WASM
-        run: test -f target/wasm32-wasip2/release/rpumpkin.wasm
+        run: test -f target/wasm32-wasip3/release/rpumpkin.wasm
 
       - name: Créer la release GitHub
         id: gh_release
@@ -95,7 +95,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag_name }}
           name: ${{ steps.pumpkin.outputs.version }}_${{ steps.meta.outputs.version }}
-          files: target/wasm32-wasip2/release/rpumpkin.wasm
+          files: target/wasm32-wasip3/release/rpumpkin.wasm
           generate_release_notes: true
           prerelease: ${{ steps.meta.outputs.track != 'stable' }}
           make_latest: ${{ steps.meta.outputs.track == 'stable' }}
@@ -130,7 +130,7 @@ jobs:
           fi
           curl --fail-with-body -sS -X PUT "https://market.pumpkinmc.org/api/plugins/157" \
             -H "Authorization: Bearer $MARKET_TOKEN" \
-            -F "wasm=@target/wasm32-wasip2/release/rpumpkin.wasm;type=application/wasm" \
+            -F "wasm=@target/wasm32-wasip3/release/rpumpkin.wasm;type=application/wasm" \
             -F "metadata={\"version\":\"$VERSION\",\"track\":\"$TRACK\"}"
 
       - name: Résumé
@@ -142,5 +142,5 @@ jobs:
             echo "- Version rpumpkin : ${{ steps.meta.outputs.version }}"
             echo "- Version Pumpkin : ${{ steps.pumpkin.outputs.version }}"
             echo "- Track : ${{ steps.meta.outputs.track }}"
-            echo "- WASM : $(stat -c%s target/wasm32-wasip2/release/rpumpkin.wasm) octets"
+            echo "- WASM : $(stat -c%s target/wasm32-wasip3/release/rpumpkin.wasm) octets"
           } >> "$GITHUB_STEP_SUMMARY"

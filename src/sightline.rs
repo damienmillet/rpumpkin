@@ -17,9 +17,7 @@ use pumpkin_plugin_api::command::{
 };
 use pumpkin_plugin_api::commands::CommandHandler;
 use pumpkin_plugin_api::common::BlockPos;
-use pumpkin_plugin_api::events::player::PlayerLeaveEvent;
-use pumpkin_plugin_api::events::server::ServerTickStartEvent;
-use pumpkin_plugin_api::events::{EventData, EventHandler};
+use pumpkin_plugin_api::events::{EventHandler, EventRef, PlayerLeaveEvent, ServerTickStartEvent};
 use pumpkin_plugin_api::scoreboard::Scoreboard;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::world::BoundingBox;
@@ -435,16 +433,12 @@ pub fn update_all_viewers(server: &Server) {
 pub struct TickHandler;
 
 impl EventHandler<ServerTickStartEvent> for TickHandler {
-    fn handle(
-        &self,
-        server: Server,
-        event: EventData<ServerTickStartEvent>,
-    ) -> EventData<ServerTickStartEvent> {
+    async fn handle(&self, server: Server, event: EventRef<'_, ServerTickStartEvent>) {
+        let Ok(data) = event.get() else { return };
         let interval = crate::with_state(|s| s.sightline.check_interval_ticks);
-        if event.tick % interval.max(1) as i32 == 0 {
+        if data.tick % interval.max(1) as i32 == 0 {
             update_all_viewers(&server);
         }
-        event
     }
 }
 
@@ -452,12 +446,9 @@ impl EventHandler<ServerTickStartEvent> for TickHandler {
 pub struct LeaveHandler;
 
 impl EventHandler<PlayerLeaveEvent> for LeaveHandler {
-    fn handle(
-        &self,
-        server: Server,
-        event: EventData<PlayerLeaveEvent>,
-    ) -> EventData<PlayerLeaveEvent> {
-        let leaver = event.player.get_name();
+    async fn handle(&self, server: Server, event: EventRef<'_, PlayerLeaveEvent>) {
+        let Ok(data) = event.get() else { return };
+        let leaver = data.player.get_name();
         for viewer in server.get_all_players() {
             if viewer.get_name() == leaver {
                 continue;
@@ -469,7 +460,6 @@ impl EventHandler<PlayerLeaveEvent> for LeaveHandler {
                 }
             }
         }
-        event
     }
 }
 
@@ -483,7 +473,7 @@ fn settings_path() -> String {
 pub struct ToggleHandler;
 
 impl CommandHandler for ToggleHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -558,7 +548,7 @@ pub struct ListModifyHandler {
 }
 
 impl CommandHandler for ListModifyHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -618,7 +608,7 @@ pub struct ListShowHandler {
 }
 
 impl CommandHandler for ListShowHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,
@@ -660,7 +650,7 @@ impl CommandHandler for ListShowHandler {
 pub struct ReloadHandler;
 
 impl CommandHandler for ReloadHandler {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         _server: Server,

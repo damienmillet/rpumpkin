@@ -81,6 +81,42 @@ jobs:
             exit 1
           fi
 
+  i18n:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parité des clés i18n (en.json / fr.json)
+        run: |
+          python3 << 'EOF'
+          import json, sys
+
+          def keys(path):
+              with open(path) as f:
+                  data = json.load(f)
+              out = set()
+              def walk(d, prefix=''):
+                  for k, v in d.items():
+                      if isinstance(v, dict):
+                          walk(v, prefix + k + '.')
+                      else:
+                          out.add(prefix + k)
+              walk(data)
+              return out
+
+          en = keys('lang/en.json')
+          fr = keys('lang/fr.json')
+          missing_fr = sorted(en - fr)
+          missing_en = sorted(fr - en)
+          for k in missing_fr:
+              print(f'::error::Clé absente de lang/fr.json : {k}')
+          for k in missing_en:
+              print(f'::error::Clé absente de lang/en.json : {k}')
+          if missing_fr or missing_en:
+              sys.exit(1)
+          print(f'i18n OK : {len(en)} clés identiques dans en.json et fr.json')
+          EOF
+
   docs:
     runs-on: ubuntu-latest
     steps:

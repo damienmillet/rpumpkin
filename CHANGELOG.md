@@ -5,6 +5,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.5](https://github.com/damienmillet/rpumpkin/compare/v0.2.4...v0.2.5) (2026-12-24)
+
+
+### CI
+
+* add RPumpkin logo as Market icon and screenshot ([#63](https://github.com/damienmillet/rpumpkin/issues/63)) ([348236a](https://github.com/damienmillet/rpumpkin/commit/348236a494180b2273f8887c905dec40eea64dde))
+
 ## [0.2.4](https://github.com/damienmillet/rpumpkin/compare/v0.2.3...v0.2.4) (2026-12-24)
 
 

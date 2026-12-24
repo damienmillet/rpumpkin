@@ -3,6 +3,7 @@ name: Release Please
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -32,7 +33,7 @@ jobs:
 
   release-please:
     needs: check-pr-merge
-    if: needs.check-pr-merge.outputs.is_pr_merge == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.check-pr-merge.outputs.is_pr_merge == 'true'
     runs-on: ubuntu-latest
     outputs:
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -48,9 +49,13 @@ jobs:
       - name: Enable auto-merge on Release Please pull requests
         if: ${{ steps.release.outputs.prs_created == 'true' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' && 'true' || 'false' }}
           RELEASE_PRS: ${{ steps.release.outputs.prs }}
         run: |
+          if [ "$HAS_RELEASE_TOKEN" != "true" ]; then
+            echo "::warning::Secret RELEASE_TOKEN is not set: auto-merge falls back to GITHUB_TOKEN, whose events do not trigger any workflow run. The Release PR will stall until it is merged manually. See README (Release PR section)."
+          fi
           for PR_NUMBER in $(jq -r '.[].number' <<< "$RELEASE_PRS"); do
             if [ "$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
               echo "Auto-merge already enabled for PR #$PR_NUMBER"

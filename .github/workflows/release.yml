@@ -246,7 +246,7 @@ jobs:
           metadata-file: ${{ steps.metadata.outputs.metadata-file }}
           display-name: RPumpkin
           description: ${{ steps.market_doc.outputs.description }}
-          category: roleplay
+          category: Other
           keywords: roleplay, rp, character sheet, chat, books, nametag, aliases
           source-link: https://github.com/${{ github.repository }}
           icon-file: ${{ steps.media.outputs.icon-file }}

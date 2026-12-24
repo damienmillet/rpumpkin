@@ -17,7 +17,6 @@
     },
     {
       "name": "roll",
-      "aliases": [],
       "permission": "rpumpkin:command.rp",
       "description": {
         "en-US": "Roll a die (2 to 1000 faces), result announced to everyone",

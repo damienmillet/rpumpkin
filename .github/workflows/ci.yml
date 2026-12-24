@@ -64,12 +64,16 @@ jobs:
   labels:
     if: "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
     steps:
-      - name: Vérifier la présence d'un label de type
+      - name: Vérifier ou auto-ajouter le label de type depuis le titre
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
-          LABELS=$(gh api repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }} --jq '[.labels[].name] | join(",")')
+          LABELS=$(gh api repos/${{ github.repository }}/issues/$PR_NUMBER --jq '[.labels[].name] | join(",")')
           echo "Labels de la PR : $LABELS"
           FOUND=0
           IFS=',' read -ra ARR <<< "$LABELS"
@@ -78,10 +82,29 @@ jobs:
               bug|enhancement|documentation|release|ci|chore) FOUND=1 ;;
             esac
           done
-          if [ "$FOUND" -ne 1 ]; then
-            echo "::error::Ajoutez au moins un label de type à la PR : bug, enhancement, documentation, release, ci ou chore."
+          if [ "$FOUND" -eq 1 ]; then
+            echo "Label de type déjà présent."
+            exit 0
+          fi
+
+          TITLE="$PR_TITLE"
+          LABEL=""
+          case "$TITLE" in
+            feat:*|perf:*|refactor:*) LABEL="enhancement" ;;
+            fix:*|revert:*)           LABEL="bug" ;;
+            docs:*)                   LABEL="documentation" ;;
+            ci:*|build:*)             LABEL="ci" ;;
+            chore:*|test:*|style:*)   LABEL="chore" ;;
+          esac
+
+          if [ -z "$LABEL" ]; then
+            echo "::error::Aucun label de type et aucun préfixe conventional commit détecté dans le titre. Ajoutez un label : bug, enhancement, documentation, release, ci ou chore."
             exit 1
           fi
+
+          gh api --method POST repos/${{ github.repository }}/issues/$PR_NUMBER/labels \
+            -f "labels[]=$LABEL" --silent
+          echo "Label '$LABEL' ajouté automatiquement (déduit du titre : $TITLE)"
 
   i18n:
     if: "!startsWith(github.head_ref, 'release-please--')"

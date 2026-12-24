@@ -122,6 +122,7 @@ jobs:
           plugin-info-file: .github/plugin-info.json
           readme-file: README.md
           readme-path: README.md
+          repository-url: https://github.com/${{ github.repository }}
           release-tag: ${{ steps.meta.outputs.tag_name }}
           locale: en-US
           output-file: ${{ runner.temp }}/market-metadata.json

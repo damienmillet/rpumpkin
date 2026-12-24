@@ -1,9 +1,9 @@
 {
   "name": "rpumpkin",
-  "description": "Unified RolePlay features for Pumpkin servers: character sheets, RP chat, RP commands, job outfits, configurable books, nametag line-of-sight and command aliases.",
+  "description": "RolePlay toolkit for Pumpkin servers: persistent character sheets, RP-formatted chat, dice rolls and RP actions, job outfits, server-side configurable books, line-of-sight nametag visibility and command aliases. Each feature can be toggled individually, player-facing messages are translated per client locale (English/French), and a single WASM binary runs on every supported architecture.",
   "translatedDescriptions": {
-    "en-US": "Unified RolePlay features for Pumpkin servers: character sheets, RP chat, RP commands, job outfits, configurable books, nametag line-of-sight and command aliases.",
-    "fr-FR": "Fonctionnalités RolePlay unifiées pour les serveurs Pumpkin : fiches de personnage, chat RP, commandes RP, tenues de métier, livres configurables, visibilité des nametags par ligne de vue et alias de commandes."
+    "en-US": "RolePlay toolkit for Pumpkin servers: persistent character sheets, RP-formatted chat, dice rolls and RP actions, job outfits, server-side configurable books, line-of-sight nametag visibility and command aliases. Each feature can be toggled individually, player-facing messages are translated per client locale (English/French), and a single WASM binary runs on every supported architecture.",
+    "fr-FR": "Boîte à outils RolePlay pour serveurs Pumpkin : fiches de personnage persistantes, chat formaté RP, jets de dés et actions RP, tenues de métier, livres configurables côté serveur, visibilité des nametags par ligne de vue et alias de commandes. Chaque fonctionnalité peut être activée ou désactivée individuellement, les messages sont traduits selon la langue du client (français/anglais), et un seul binaire WASM fonctionne sur toutes les architectures supportées."
   },
   "commands": [
     {

@@ -19,11 +19,6 @@ on:
         type: choice
         default: stable
         options: [stable, alpha, beta]
-      force:
-        description: "Republier sur le Market même si la version y existe déjà"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -121,38 +116,26 @@ jobs:
           prerelease: ${{ steps.meta.outputs.track != 'stable' }}
           make_latest: ${{ steps.meta.outputs.track == 'stable' }}
 
-      - name: Mettre à jour la documentation sur le Pumpkin Market
-        env:
-          MARKET_TOKEN: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
+      - name: Lire la description du Market
+        id: market_doc
         run: |
-          SHORT=""
-          if [ -f market/description.md ]; then SHORT=$(cat market/description.md); fi
-          jq -n --arg d "$SHORT" --arg l "$(cat README.md)" '{description: $d, long_description: $l}' > /tmp/market-doc.json
-          curl --fail-with-body -sS -X PATCH "https://market.pumpkinmc.org/api/plugins/157" \
-            -H "Authorization: Bearer $MARKET_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data @/tmp/market-doc.json \
-            || echo "::warning::La mise à jour de la doc Market a échoué (endpoint/champs à confirmer selon l'API du Market) — la publication de la version continue."
+          {
+            echo "description<<MARKET_DESCRIPTION_EOF"
+            if [ -f market/description.md ]; then cat market/description.md; fi
+            echo "MARKET_DESCRIPTION_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Publier sur le Pumpkin Market
-        env:
-          MARKET_TOKEN: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
-        run: |
-          VERSION="${{ steps.meta.outputs.version }}"
-          TRACK="${{ steps.meta.outputs.track }}"
-          FORCE="false"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then FORCE="true"; fi
-          EXISTS=$(curl -sS -H "Authorization: Bearer $MARKET_TOKEN" \
-            "https://market.pumpkinmc.org/api/plugins/157/versions" \
-            | jq -r --arg v "$VERSION" '[.[]? | select(.version == $v or .name == $v)] | length' 2>/dev/null || echo 0)
-          if [ "$EXISTS" -gt 0 ] && [ "$FORCE" != "true" ]; then
-            echo "::notice::La version $VERSION est déjà publiée sur le Market — publication sautée (relancez avec force=true pour écraser)."
-            exit 0
-          fi
-          curl --fail-with-body -sS -X PUT "https://market.pumpkinmc.org/api/plugins/157" \
-            -H "Authorization: Bearer $MARKET_TOKEN" \
-            -F "wasm=@target/wasm32-wasip3/release/rpumpkin.wasm;type=application/wasm" \
-            -F "metadata={\"version\":\"$VERSION\",\"track\":\"$TRACK\"}"
+        id: market
+        uses: damienmillet/pumpkinmc-market-action@0b01dcc9def544800faa0cb864083f31b8b132a7 # v1.1.0
+        with:
+          plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID || '157' }}
+          version: ${{ steps.meta.outputs.version }}
+          wasm-file: target/wasm32-wasip3/release/rpumpkin.wasm
+          track: ${{ steps.meta.outputs.track }}
+          release-notes-file: /tmp/release-notes.md
+          description: ${{ steps.market_doc.outputs.description }}
+          api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
 
       - name: Résumé
         run: |
@@ -164,4 +147,5 @@ jobs:
             echo "- Version Pumpkin : ${{ steps.pumpkin.outputs.version }}"
             echo "- Track : ${{ steps.meta.outputs.track }}"
             echo "- WASM : $(stat -c%s target/wasm32-wasip3/release/rpumpkin.wasm) octets"
+            echo "- Market : ${{ steps.market.outputs.status }} (version publiée : ${{ steps.market.outputs.published-version }})"
           } >> "$GITHUB_STEP_SUMMARY"

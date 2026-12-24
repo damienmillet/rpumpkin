@@ -233,14 +233,13 @@ Merging the Release PR makes Release Please create the Git tag `vX.Y.Z` and the 
 
 ### 3. Release (`release.yml`)
 
-On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track` / `force`. Release Please dispatches it automatically with the exact tag it created; a manual dispatch can omit `tag_name` to compute it from the version:
+On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track`. Release Please dispatches it automatically with the exact tag it created; a manual dispatch can omit `tag_name` to compute it from the version:
 
 1. checks that the tag version matches `Cargo.toml` (fails otherwise),
 2. extracts the Pumpkin version from the `pumpkin-plugin-api` dependency tag in `Cargo.toml`,
 3. builds `rpumpkin.wasm`,
 4. updates the GitHub release created by Release Please — or creates it for a manual tag — with the name **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.0+26.4-26.70_0.1.0`), the WASM attached and the matching `CHANGELOG.md` section as release notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
-5. updates the plugin documentation on the Pumpkin Market (`market/description.md` + `README.md`; best-effort — the step only warns if the Market API endpoint differs),
-6. publishes the version to the Pumpkin Market (`PUT /api/plugins/157`; the track is derived from the tag suffix, `stable` by default), skipping the upload if the version is already published unless `force=true`.
+5. publishes the version to the Pumpkin Market and updates the listing description (`market/description.md`) with the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action (pinned to `v1.1.0`): the track is derived from the tag suffix (`stable` by default), the release notes come from `CHANGELOG.md`, and the upload is skipped when the listing already has the version (idempotent — safe to retry). The listing is resolved by `vars.PUMPKIN_MARKET_PLUGIN_ID`, falling back to the ID `157`.
 
 ### Publishing to the Pumpkin Market
 
@@ -249,8 +248,9 @@ Prerequisites (first time only):
 1. Create a "rpumpkin" plugin entry on [market.pumpkinmc.org](https://market.pumpkinmc.org).
 2. Generate a Market API token with the `plugins:update` and `plugins:versions:upload` scopes.
 3. Add it as the `PUMPKIN_MARKET_TOKEN` secret in `Settings > Secrets and variables > Actions`.
+4. Optionally set the `PUMPKIN_MARKET_PLUGIN_ID` variable to the listing ID (defaults to `157`). Publication uses the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action.
 
-To publish a new version, merge a development PR. Release Please PRs are squash-merged automatically once branch protection requirements are met; no manual tag or dispatch is needed. To publish by hand (or re-publish an existing version):
+To publish a new version, merge a development PR. Release Please PRs are squash-merged automatically once branch protection requirements are met; no manual tag or dispatch is needed. To publish by hand:
 
 ```bash
 git tag v0.1.1

@@ -5,6 +5,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.7](https://github.com/damienmillet/rpumpkin/compare/v0.2.6...v0.2.7) (2026-12-24)
+
+
+### CI
+
+* auto-label PRs from conventional commit title prefix ([#71](https://github.com/damienmillet/rpumpkin/issues/71)) ([b0ff655](https://github.com/damienmillet/rpumpkin/commit/b0ff655e0b05c6cbf957867cb8e0d66d6cf247a4))
+
 ## [0.2.6](https://github.com/damienmillet/rpumpkin/compare/v0.2.5...v0.2.6) (2026-12-24)
 
 

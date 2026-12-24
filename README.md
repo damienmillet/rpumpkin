@@ -233,22 +233,32 @@ Merging the Release PR makes Release Please create the Git tag `vX.Y.Z` and the 
 
 ### 3. Release (`release.yml`)
 
-On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track`. Release Please dispatches it automatically with the exact tag it created; a manual dispatch can omit `tag_name` to compute it from the version:
+On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track` / `dry-run`. Release Please dispatches it automatically with the exact tag it created; a manual dispatch can omit `tag_name` to compute it from the version:
 
 1. checks that the tag version matches `Cargo.toml` (fails otherwise),
 2. extracts the Pumpkin version from the `pumpkin-plugin-api` dependency tag in `Cargo.toml`,
 3. builds `rpumpkin.wasm`,
-4. updates the GitHub release created by Release Please — or creates it for a manual tag — with the name **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.0+26.4-26.70_0.1.0`), the WASM attached and the matching `CHANGELOG.md` section as release notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
-5. publishes the version to the Pumpkin Market and updates the listing description (`market/description.md`) with the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action (pinned to `v1.1.0`): the track is derived from the tag suffix (`stable` by default), the release notes come from `CHANGELOG.md`, and the upload is skipped when the listing already has the version (idempotent — safe to retry). The listing is resolved by `vars.PUMPKIN_MARKET_PLUGIN_ID`, falling back to the ID `157`.
+4. detects whether Ed25519 signing is configured (`PLUGIN_SIGNING_KEY` secret + `PLUGIN_SIGNING_PUBLIC_KEY` variable),
+5. generates Market listing metadata from `.github/plugin-info.json` and `README.md` using the `generate-market-metadata` companion action (localized descriptions, commands, README links pinned to the release tag),
+6. if signing is enabled: signs the WASM in place with `sign-pumpkin-plugin`, then verifies the signature and produces a cleaned Market component with `verify-pumpkin-plugin` (the GitHub release keeps the signed artifact; the Market receives the clean component for dynamic signing),
+7. detects optional media files (`market/icon.png`, `market/screenshots/*`),
+8. extracts release notes from `CHANGELOG.md`,
+9. updates the GitHub release created by Release Please — or creates it for a manual tag — with the name **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.0+26.4-26.70_0.1.0`), the WASM attached and the matching `CHANGELOG.md` section as release notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
+10. publishes to the Pumpkin Market with the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action (pinned to `v1.1.0`): full listing metadata (display name, category `roleplay`, keywords, source link, localized descriptions, commands), optional icon and screenshots, release notes from `CHANGELOG.md`, and signature verification when enabled. The track is derived from the tag suffix (`stable` by default), and the upload is skipped when the listing already has the version (idempotent — safe to retry). The listing is resolved by `vars.PUMPKIN_MARKET_PLUGIN_ID`, falling back to the ID `157`. A `dry-run` dispatch input validates everything without writing to the Market.
 
 ### Publishing to the Pumpkin Market
 
 Prerequisites (first time only):
 
 1. Create a "rpumpkin" plugin entry on [market.pumpkinmc.org](https://market.pumpkinmc.org).
-2. Generate a Market API token with the `plugins:update` and `plugins:versions:upload` scopes.
+2. Generate a Market API token with the `plugins:update` and `plugins:versions:upload` scopes (plus `plugins:media:upload` if you use icon/screenshot updates).
 3. Add it as the `PUMPKIN_MARKET_TOKEN` secret in `Settings > Secrets and variables > Actions`.
-4. Optionally set the `PUMPKIN_MARKET_PLUGIN_ID` variable to the listing ID (defaults to `157`). Publication uses the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action.
+4. Optionally set the `PUMPKIN_MARKET_PLUGIN_ID` variable to the listing ID (defaults to `157`).
+5. **Optional — Ed25519 signature**: generate a signing key pair, add the 64-hex-character private seed as the `PLUGIN_SIGNING_KEY` secret and the derived public key as the `PLUGIN_SIGNING_PUBLIC_KEY` variable. Set `PLUGIN_DEVELOPER_NAME` to the name embedded in signed metadata. When both are present, the WASM is signed before the GitHub release and the signature is verified before Market publication.
+6. **Optional — listing icon**: place a PNG at `market/icon.png` (sent as `preview_image` with the metadata update).
+7. **Optional — screenshots**: place PNG/JPG/WebP/GIF images in `market/screenshots/` (added to the listing; existing screenshots are never removed).
+
+Listing metadata (name, descriptions en-US/fr-FR, commands with permissions) is maintained in `.github/plugin-info.json` and combined with `README.md` at release time by the `generate-market-metadata` action. The short description shown on the Market listing comes from `market/description.md`.
 
 To publish a new version, merge a development PR. Release Please PRs are squash-merged automatically once branch protection requirements are met; no manual tag or dispatch is needed. To publish by hand:
 
@@ -274,8 +284,12 @@ Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` fo
 ├── .cargo/config.toml          # wasm32-wasip3 build target
 ├── .github/
 │   ├── PULL_REQUEST_TEMPLATE.md
+│   ├── plugin-info.json        # canonical Market listing metadata (name, descriptions, commands)
 │   └── workflows/              # ci.yml, release-please.yml, release.yml
-├── market/description.md       # Pumpkin Market short description (published on release)
+├── market/
+│   ├── description.md          # Pumpkin Market short description (published on release)
+│   ├── icon.png                # optional listing icon (published on release when present)
+│   └── screenshots/            # optional listing screenshots (published on release when present)
 ├── skins/
 │   ├── gen_skins.py            # outfit generator (64x64 PNG, transparent head)
 │   ├── metier_fermier.png.b64  # generated outfits, base64-encoded

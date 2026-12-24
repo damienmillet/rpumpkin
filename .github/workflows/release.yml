@@ -19,6 +19,11 @@ on:
         type: choice
         default: stable
         options: [stable, alpha, beta]
+      dry-run:
+        description: "Valider les inputs et résoudre le listing sans aucune écriture sur le Market"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,6 +31,9 @@ permissions:
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
+
+env:
+  WASM_PATH: target/wasm32-wasip3/release/rpumpkin.wasm
 
 jobs:
   release:
@@ -90,7 +98,104 @@ jobs:
         run: cargo build --release
 
       - name: Vérifier le binaire WASM
-        run: test -f target/wasm32-wasip3/release/rpumpkin.wasm
+        run: test -f "$WASM_PATH"
+
+      - name: Détecter la signature Ed25519 disponible
+        id: signing
+        env:
+          SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
+          SIGNING_PUBLIC_KEY: ${{ vars.PLUGIN_SIGNING_PUBLIC_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ] && [ -n "$SIGNING_PUBLIC_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Signature Ed25519 activée."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Signature Ed25519 désactivée (PLUGIN_SIGNING_KEY ou PLUGIN_SIGNING_PUBLIC_KEY manquant). Le WASM non-signé sera publié."
+          fi
+
+      - name: Générer les métadonnées du Market
+        id: metadata
+        uses: damienmillet/pumpkinmc-market-action/actions/generate-market-metadata@0b01dcc9def544800faa0cb864083f31b8b132a7 # v1.1.0
+        with:
+          plugin-info-file: .github/plugin-info.json
+          readme-file: README.md
+          readme-path: README.md
+          repository-url: https://github.com/${{ github.repository }}
+          release-tag: ${{ steps.meta.outputs.tag_name }}
+          locale: en-US
+          output-file: ${{ runner.temp }}/market-metadata.json
+
+      - name: Signer le WASM (Ed25519)
+        if: steps.signing.outputs.enabled == 'true'
+        id: sign
+        uses: damienmillet/pumpkinmc-market-action/actions/sign-pumpkin-plugin@0b01dcc9def544800faa0cb864083f31b8b132a7 # v1.1.0
+        with:
+          plugin-name: rpumpkin
+          version: ${{ steps.meta.outputs.version }}
+          wasm-file: ${{ env.WASM_PATH }}
+          developer-name: ${{ vars.PLUGIN_DEVELOPER_NAME || 'damienmillet' }}
+          signing-key: ${{ secrets.PLUGIN_SIGNING_KEY }}
+
+      - name: Vérifier la signature et produire le composant Market nettoyé
+        if: steps.signing.outputs.enabled == 'true'
+        id: verify
+        uses: damienmillet/pumpkinmc-market-action/actions/verify-pumpkin-plugin@0b01dcc9def544800faa0cb864083f31b8b132a7 # v1.1.0
+        with:
+          wasm-file: ${{ env.WASM_PATH }}
+          expected-public-key: ${{ vars.PLUGIN_SIGNING_PUBLIC_KEY }}
+          plugin-name: rpumpkin
+          version: ${{ steps.meta.outputs.version }}
+          market-output-file: ${{ runner.temp }}/rpumpkin-market.wasm
+
+      - name: Résoudre les inputs de publication Market
+        id: market-inputs
+        env:
+          SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
+          VERIFY_MARKET_FILE: ${{ steps.verify.outputs.market-output-file }}
+          VERIFY_MARKET_SHA256: ${{ steps.verify.outputs.market-sha256 }}
+          SIGN_SHA256: ${{ steps.sign.outputs.sha256 }}
+          SIGNING_PUBLIC_KEY: ${{ vars.PLUGIN_SIGNING_PUBLIC_KEY }}
+        run: |
+          if [ "$SIGNING_ENABLED" = "true" ]; then
+            echo "wasm-file=$VERIFY_MARKET_FILE" >> "$GITHUB_OUTPUT"
+            echo "expected-public-key=$SIGNING_PUBLIC_KEY" >> "$GITHUB_OUTPUT"
+            echo "expected-plugin-name=rpumpkin" >> "$GITHUB_OUTPUT"
+            echo "wasm-sha256=$VERIFY_MARKET_SHA256" >> "$GITHUB_OUTPUT"
+          else
+            echo "wasm-file=$WASM_PATH" >> "$GITHUB_OUTPUT"
+            echo "expected-public-key=" >> "$GITHUB_OUTPUT"
+            echo "expected-plugin-name=" >> "$GITHUB_OUTPUT"
+            echo "wasm-sha256=$SIGN_SHA256" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Détecter les médias Market (icône, screenshots)
+        id: media
+        run: |
+          if [ -f market/icon.png ]; then
+            echo "icon-file=market/icon.png" >> "$GITHUB_OUTPUT"
+            echo "Icône détectée : market/icon.png"
+          else
+            echo "icon-file=" >> "$GITHUB_OUTPUT"
+            echo "::notice::Aucune icône trouvée (market/icon.png). Pour l'ajouter, placez un PNG à ce chemin."
+          fi
+          if [ -d market/screenshots ]; then
+            SCREENSHOTS=$(find market/screenshots -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.webp' -o -name '*.gif' \) | sort)
+            if [ -n "$SCREENSHOTS" ]; then
+              {
+                echo "screenshots<<SCREENSHOTS_EOF"
+                echo "$SCREENSHOTS"
+                echo "SCREENSHOTS_EOF"
+              } >> "$GITHUB_OUTPUT"
+              echo "Screenshots détectés : $(echo "$SCREENSHOTS" | wc -l) fichier(s)"
+            else
+              echo "screenshots=" >> "$GITHUB_OUTPUT"
+              echo "::notice::Aucun screenshot trouvé dans market/screenshots/."
+            fi
+          else
+            echo "screenshots=" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dossier market/screenshots/ absent. Pour ajouter des screenshots, créez-le avec des images PNG/JPG/WebP/GIF."
+          fi
 
       - name: Extraire les notes de release depuis CHANGELOG.md
         run: |
@@ -105,18 +210,7 @@ jobs:
             echo "Release $VERSION" > /tmp/release-notes.md
           fi
 
-      - name: Update the GitHub release with the WASM
-        id: gh_release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.meta.outputs.tag_name }}
-          name: ${{ steps.pumpkin.outputs.version }}_${{ steps.meta.outputs.version }}
-          files: target/wasm32-wasip3/release/rpumpkin.wasm
-          body_path: /tmp/release-notes.md
-          prerelease: ${{ steps.meta.outputs.track != 'stable' }}
-          make_latest: ${{ steps.meta.outputs.track == 'stable' }}
-
-      - name: Lire la description du Market
+      - name: Lire la description courte du Market
         id: market_doc
         run: |
           {
@@ -125,19 +219,56 @@ jobs:
             echo "MARKET_DESCRIPTION_EOF"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Mettre à jour la release GitHub avec le WASM
+        id: gh_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: ${{ steps.pumpkin.outputs.version }}_${{ steps.meta.outputs.version }}
+          files: ${{ env.WASM_PATH }}
+          body_path: /tmp/release-notes.md
+          prerelease: ${{ steps.meta.outputs.track != 'stable' }}
+          make_latest: ${{ steps.meta.outputs.track == 'stable' }}
+
       - name: Publier sur le Pumpkin Market
         id: market
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}
         uses: damienmillet/pumpkinmc-market-action@0b01dcc9def544800faa0cb864083f31b8b132a7 # v1.1.0
         with:
           plugin-id: ${{ vars.PUMPKIN_MARKET_PLUGIN_ID || '157' }}
           version: ${{ steps.meta.outputs.version }}
-          wasm-file: target/wasm32-wasip3/release/rpumpkin.wasm
+          wasm-file: ${{ steps.market-inputs.outputs.wasm-file }}
+          expected-public-key: ${{ steps.market-inputs.outputs.expected-public-key }}
+          expected-plugin-name: ${{ steps.market-inputs.outputs.expected-plugin-name }}
           track: ${{ steps.meta.outputs.track }}
           release-notes-file: /tmp/release-notes.md
+          metadata-file: ${{ steps.metadata.outputs.metadata-file }}
+          display-name: RPumpkin
           description: ${{ steps.market_doc.outputs.description }}
+          category: roleplay
+          keywords: roleplay, rp, character sheet, chat, books, nametag, aliases
+          source-link: https://github.com/${{ github.repository }}
+          icon-file: ${{ steps.media.outputs.icon-file }}
+          screenshots: ${{ steps.media.outputs.screenshots }}
+          dry-run: ${{ env.DRY_RUN }}
           api-token: ${{ secrets.PUMPKIN_MARKET_TOKEN }}
 
       - name: Résumé
+        env:
+          SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
+          VERIFY_PUBLIC_KEY: ${{ steps.verify.outputs.public-key }}
+          VERIFY_DEVELOPER: ${{ steps.verify.outputs.developer-name }}
+          VERIFY_ISSUED_AT: ${{ steps.verify.outputs.issued-at }}
+          MARKET_WASM_FILE: ${{ steps.market-inputs.outputs.wasm-file }}
+          MARKET_STATUS: ${{ steps.market.outputs.status }}
+          MARKET_PUBLISHED_VERSION: ${{ steps.market.outputs.published-version }}
+          MARKET_LISTING_ID: ${{ steps.market.outputs.listing-id }}
+          MARKET_LISTING_NAME: ${{ steps.market.outputs.listing-name }}
+          METADATA_COMMAND_COUNT: ${{ steps.metadata.outputs.command-count }}
+          METADATA_LOCALE_COUNT: ${{ steps.metadata.outputs.locale-count }}
+          MEDIA_ICON_FILE: ${{ steps.media.outputs.icon-file }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}
         run: |
           {
             echo "## Release ${{ steps.pumpkin.outputs.version }}_${{ steps.meta.outputs.version }}"
@@ -146,6 +277,20 @@ jobs:
             echo "- Version rpumpkin : ${{ steps.meta.outputs.version }}"
             echo "- Version Pumpkin : ${{ steps.pumpkin.outputs.version }}"
             echo "- Track : ${{ steps.meta.outputs.track }}"
-            echo "- WASM : $(stat -c%s target/wasm32-wasip3/release/rpumpkin.wasm) octets"
-            echo "- Market : ${{ steps.market.outputs.status }} (version publiée : ${{ steps.market.outputs.published-version }})"
+            echo "- Signature Ed25519 : $SIGNING_ENABLED"
+            if [ "$SIGNING_ENABLED" = "true" ]; then
+              echo "- Clé publique vérifiée : \`$VERIFY_PUBLIC_KEY\`"
+              echo "- Signé par : $VERIFY_DEVELOPER"
+              echo "- Horodatage : $VERIFY_ISSUED_AT"
+            fi
+            echo "- WASM GitHub release : $(stat -c%s "$WASM_PATH") octets"
+            echo "- WASM Market : $(stat -c%s "$MARKET_WASM_FILE") octets"
+            echo "- Métadonnées : $METADATA_COMMAND_COUNT commandes, $METADATA_LOCALE_COUNT locales"
+            echo "- Icône : ${MEDIA_ICON_FILE:-aucune}"
+            echo "- Dry-run : $DRY_RUN"
+            echo "- Market : $MARKET_STATUS (version publiée : $MARKET_PUBLISHED_VERSION)"
+            if [ -n "$MARKET_LISTING_ID" ]; then
+              echo "- Listing ID : $MARKET_LISTING_ID"
+              echo "- Listing name : $MARKET_LISTING_NAME"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

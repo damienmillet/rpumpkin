@@ -5,6 +5,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.2](https://github.com/damienmillet/rpumpkin/compare/v0.2.1...v0.2.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* automate Release Please publication ([#48](https://github.com/damienmillet/rpumpkin/issues/48)) ([136da12](https://github.com/damienmillet/rpumpkin/commit/136da12bb86164b176e5bc79a6800ed6c07be868))
+* disable component prefix in release tags ([#50](https://github.com/damienmillet/rpumpkin/issues/50)) ([d66b9dd](https://github.com/damienmillet/rpumpkin/commit/d66b9dd2492eeb3096fb4ba7dd245410c5c326ce))
+
+
+### CI
+
+* use pumpkinmc-market-action for Market publication ([#52](https://github.com/damienmillet/rpumpkin/issues/52)) ([c61f7ba](https://github.com/damienmillet/rpumpkin/commit/c61f7ba71efa90105ea961278286123179b31e43))
+
 ## [0.2.1](https://github.com/damienmillet/rpumpkin/compare/rpumpkin-v0.2.0...rpumpkin-v0.2.1) (2026-12-23)
 
 

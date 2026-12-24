@@ -5,6 +5,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.3](https://github.com/damienmillet/rpumpkin/compare/v0.2.2...v0.2.3) (2026-12-24)
+
+
+### Documentation
+
+* enrich published Market listing descriptions ([#57](https://github.com/damienmillet/rpumpkin/issues/57)) ([f738a5a](https://github.com/damienmillet/rpumpkin/commit/f738a5a89a911d9dd81d5a9ab4572953460d5e42))
+
+
+### CI
+
+* use all pumpkinmc-market-action features in release workflow ([#55](https://github.com/damienmillet/rpumpkin/issues/55)) ([cf0b9db](https://github.com/damienmillet/rpumpkin/commit/cf0b9db8172e182ec718376ec92f14f321b04911))
+
 ## [0.2.2](https://github.com/damienmillet/rpumpkin/compare/v0.2.1...v0.2.2) (2026-12-24)
 
 

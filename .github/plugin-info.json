@@ -1,0 +1,101 @@
+{
+  "name": "rpumpkin",
+  "description": "Unified RolePlay features for Pumpkin servers: character sheets, RP chat, RP commands, job outfits, configurable books, nametag line-of-sight and command aliases.",
+  "translatedDescriptions": {
+    "en-US": "Unified RolePlay features for Pumpkin servers: character sheets, RP chat, RP commands, job outfits, configurable books, nametag line-of-sight and command aliases.",
+    "fr-FR": "Fonctionnalités RolePlay unifiées pour les serveurs Pumpkin : fiches de personnage, chat RP, commandes RP, tenues de métier, livres configurables, visibilité des nametags par ligne de vue et alias de commandes."
+  },
+  "commands": [
+    {
+      "name": "sheet",
+      "permission": "rpumpkin:command.sheet",
+      "description": {
+        "en-US": "Manage your RP character sheet (name, job, description)",
+        "fr-FR": "Gérer votre fiche de personnage RP (nom, métier, description)"
+      },
+      "display_order": 0
+    },
+    {
+      "name": "roll",
+      "aliases": [],
+      "permission": "rpumpkin:command.rp",
+      "description": {
+        "en-US": "Roll a die (2 to 1000 faces), result announced to everyone",
+        "fr-FR": "Lancer un dé (2 à 1000 faces), résultat annoncé à tous"
+      },
+      "display_order": 1
+    },
+    {
+      "name": "me",
+      "permission": "rpumpkin:command.rp",
+      "description": {
+        "en-US": "Describe an RP action in third person",
+        "fr-FR": "Décrire une action RP à la troisième personne"
+      },
+      "display_order": 2
+    },
+    {
+      "name": "do",
+      "permission": "rpumpkin:command.rp",
+      "description": {
+        "en-US": "Describe an RP event or state",
+        "fr-FR": "Décrire un événement ou état RP"
+      },
+      "display_order": 3
+    },
+    {
+      "name": "hrp",
+      "permission": "rpumpkin:command.rp",
+      "description": {
+        "en-US": "Send an out-of-character (OOC) message",
+        "fr-FR": "Envoyer un message hors personnage (HRP)"
+      },
+      "display_order": 4
+    },
+    {
+      "name": "rp",
+      "permission": "rpumpkin:command.rp",
+      "description": {
+        "en-US": "Enable or disable RP mode (formatted chat)",
+        "fr-FR": "Activer ou désactiver le mode RP (chat formaté)"
+      },
+      "display_order": 5
+    },
+    {
+      "name": "job",
+      "permission": "rpumpkin:command.job",
+      "description": {
+        "en-US": "Choose your job outfit",
+        "fr-FR": "Choisir votre tenue de métier"
+      },
+      "display_order": 6
+    },
+    {
+      "name": "book",
+      "permission": "rpumpkin:command.book",
+      "description": {
+        "en-US": "List or receive a server-configurable book",
+        "fr-FR": "Lister ou recevoir un livre configurable du serveur"
+      },
+      "display_order": 7
+    },
+    {
+      "name": "sightline",
+      "permission": "rpumpkin:command.sightline",
+      "description": {
+        "en-US": "Manage nametag visibility (line of sight) — operators only",
+        "fr-FR": "Gérer la visibilité des nametags (ligne de vue) — opérateurs uniquement"
+      },
+      "display_order": 8
+    },
+    {
+      "name": "alias",
+      "permission": "rpumpkin:command.alias.admin",
+      "description": {
+        "en-US": "Manage command aliases — operators only",
+        "fr-FR": "Gérer les alias de commandes — opérateurs uniquement"
+      },
+      "display_order": 9
+    }
+  ]
+}

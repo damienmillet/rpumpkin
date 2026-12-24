@@ -201,7 +201,7 @@ The whole publication flow is automated with three workflows:
 | Step | Workflow | Trigger |
 |------|----------|---------|
 | PR validation | `.github/workflows/ci.yml` | every pull request, except release-please Release PRs |
-| Release PR + auto-merge | `.github/workflows/release-please.yml` | push on `main` resulting from a merged PR; auto-merge limited to Release Please PRs |
+| Release PR + auto-merge | `.github/workflows/release-please.yml` | push on `main` resulting from a merged PR (or manual `workflow_dispatch`); Release PRs are auto-merged with the `RELEASE_TOKEN` secret |
 | Release + Market publish | `.github/workflows/release.yml` | every `v*` tag, or automatic dispatch after Release Please creates the tag and GitHub release |
 
 ### 1. PR validation (`ci.yml`)
@@ -229,13 +229,15 @@ When new releasable commits are found, release-please creates (or updates) a **R
 
 Release Please PRs are enabled for squash auto-merge directly from `release-please.yml`, using only the PR numbers returned by the action. Development PRs are never included, and branch protection requirements still apply.
 
-Merging the Release PR makes Release Please create the Git tag `vX.Y.Z` and the GitHub release. The package explicitly sets `include-component-in-tag: false`, preventing component-prefixed tags such as `rpumpkin-vX.Y.Z`. `release-please.yml` then automatically dispatches the Release workflow with the exact version and tag. This indirection is required because a tag pushed with `GITHUB_TOKEN` does not trigger other workflows.
+The auto-merge is performed with the `RELEASE_TOKEN` secret (a PAT or GitHub App token) instead of `GITHUB_TOKEN`: events triggered by `GITHUB_TOKEN` do not start new workflow runs, so a Release PR merged with `GITHUB_TOKEN` would never be processed and the release chain would stall. Without the secret, the workflow falls back to `GITHUB_TOKEN` (with a warning in the run log) and Release PRs must be merged manually. The workflow can also be triggered manually via `workflow_dispatch` to catch up a missed release.
+
+Once the Release PR is merged (automatically via `RELEASE_TOKEN`, or manually), the resulting push on `main` triggers a new run of `release-please.yml`, which makes Release Please create the Git tag `vX.Y.Z` and the GitHub release. The package explicitly sets `include-component-in-tag: false`, preventing component-prefixed tags such as `rpumpkin-vX.Y.Z`. `release-please.yml` then automatically dispatches the Release workflow with the exact version and tag. This indirection is required because a tag pushed with `GITHUB_TOKEN` does not trigger other workflows.
 
 ### 3. Release (`release.yml`)
 
-On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track` / `dry-run`. Release Please dispatches it automatically with the exact tag it created; a manual dispatch can omit `tag_name` to compute it from the version:
+On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track` / `dry-run`. Release Please dispatches it automatically with the exact tag it created; a manual dispatch can omit `tag_name` to compute it from the version. The workflow checks out the release tag (`tag_name` input, falling back to the triggering ref) rather than `main`, so the version check and the WASM build are pinned to the tagged commit — a Release PR merged in the meantime cannot break the run:
 
-1. checks that the tag version matches `Cargo.toml` (fails otherwise),
+1. checks out the release tag and checks that its version matches `Cargo.toml` at that tag (fails otherwise),
 2. extracts the Pumpkin version from the `pumpkin-plugin-api` dependency tag in `Cargo.toml`,
 3. builds `rpumpkin.wasm`,
 4. detects whether Ed25519 signing is configured (`PLUGIN_SIGNING_KEY` secret + `PLUGIN_SIGNING_PUBLIC_KEY` variable),
@@ -253,14 +255,15 @@ Prerequisites (first time only):
 1. Create a "rpumpkin" plugin entry on [market.pumpkinmc.org](https://market.pumpkinmc.org).
 2. Generate a Market API token with the `plugins:update` and `plugins:versions:upload` scopes (plus `plugins:media:upload` if you use icon/screenshot updates).
 3. Add it as the `PUMPKIN_MARKET_TOKEN` secret in `Settings > Secrets and variables > Actions`.
-4. Optionally set the `PUMPKIN_MARKET_PLUGIN_ID` variable to the listing ID (defaults to `157`).
-5. **Optional — Ed25519 signature**: generate a signing key pair, add the 64-hex-character private seed as the `PLUGIN_SIGNING_KEY` secret and the derived public key as the `PLUGIN_SIGNING_PUBLIC_KEY` variable. Set `PLUGIN_DEVELOPER_NAME` to the name embedded in signed metadata. When both are present, the WASM is signed before the GitHub release and the signature is verified before Market publication.
-6. **Optional — listing icon**: place a PNG at `market/icon.png` (sent as `preview_image` with the metadata update).
-7. **Optional — screenshots**: place PNG/JPG/WebP/GIF images in `market/screenshots/` (added to the listing; existing screenshots are never removed).
+4. Add a `RELEASE_TOKEN` secret (fine-grained PAT with `Contents` and `Pull requests` read/write on this repository, or a GitHub App token with the same permissions) in `Settings > Secrets and variables > Actions`. It is used to auto-merge Release PRs: merges performed with `GITHUB_TOKEN` do not trigger workflow runs, which stalls the whole release chain. Without it, Release PRs must be merged manually.
+5. Optionally set the `PUMPKIN_MARKET_PLUGIN_ID` variable to the listing ID (defaults to `157`).
+6. **Optional — Ed25519 signature**: generate a signing key pair, add the 64-hex-character private seed as the `PLUGIN_SIGNING_KEY` secret and the derived public key as the `PLUGIN_SIGNING_PUBLIC_KEY` variable. Set `PLUGIN_DEVELOPER_NAME` to the name embedded in signed metadata. When both are present, the WASM is signed before the GitHub release and the signature is verified before Market publication.
+7. **Optional — listing icon**: place a PNG at `market/icon.png` (sent as `preview_image` with the metadata update).
+8. **Optional — screenshots**: place PNG/JPG/WebP/GIF images in `market/screenshots/` (added to the listing; existing screenshots are never removed).
 
 Listing metadata (name, descriptions en-US/fr-FR, commands with permissions) is maintained in `.github/plugin-info.json` and combined with `README.md` at release time by the `generate-market-metadata` action. The short description shown on the Market listing comes from `market/description.md`.
 
-To publish a new version, merge a development PR. Release Please PRs are squash-merged automatically once branch protection requirements are met; no manual tag or dispatch is needed. To publish by hand:
+To publish a new version, merge a development PR. Release Please PRs are squash-merged automatically once branch protection requirements are met (this requires the `RELEASE_TOKEN` secret; without it, merge the Release PR manually — a merge performed with `GITHUB_TOKEN` does not trigger the rest of the chain); no manual tag or dispatch is needed. To publish by hand:
 
 ```bash
 git tag v0.1.1

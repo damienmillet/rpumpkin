@@ -5,6 +5,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.6](https://github.com/damienmillet/rpumpkin/compare/v0.2.5...v0.2.6) (2026-12-24)
+
+
+### CI
+
+* fix release pipeline stall after auto-merged Release PRs ([#66](https://github.com/damienmillet/rpumpkin/issues/66)) ([9b0ba72](https://github.com/damienmillet/rpumpkin/commit/9b0ba72df9827813ac2e8e35a00bb6a87909c001))
+
 ## [0.2.5](https://github.com/damienmillet/rpumpkin/compare/v0.2.4...v0.2.5) (2026-12-24)
 
 

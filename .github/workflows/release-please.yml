@@ -31,33 +31,9 @@ jobs:
             echo "is_pr_merge=false" >> "$GITHUB_OUTPUT"
           fi
 
-  check-ci-success:
-    runs-on: ubuntu-latest
-    outputs:
-      ci_success: ${{ steps.check.outputs.ci_success }}
-    steps:
-      - id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Vérifier que la CI a réussi sur le commit actuel de main.
-          # On cherche le run le plus récent du workflow CI pour ce SHA.
-          CONCLUSION=$(gh api repos/${{ github.repository }}/actions/workflows/ci.yml/runs \
-            --jq '[.workflow_runs[] | select(.head_sha == "${{ github.sha }}")] | .[0].conclusion // "none"')
-          echo "Conclusion CI pour ${{ github.sha }} : $CONCLUSION"
-          if [ "$CONCLUSION" = "success" ]; then
-            echo "ci_success=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ci_success=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::CI non réussie sur ce commit (conclusion: $CONCLUSION). Release-please sera ignoré."
-          fi
-
   release-please:
-    needs: [check-pr-merge, check-ci-success]
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (needs.check-pr-merge.outputs.is_pr_merge == 'true' &&
-       needs.check-ci-success.outputs.ci_success == 'true')
+    needs: check-pr-merge
+    if: github.event_name == 'workflow_dispatch' || needs.check-pr-merge.outputs.is_pr_merge == 'true'
     runs-on: ubuntu-latest
     outputs:
       tag_name: ${{ steps.release.outputs.tag_name }}

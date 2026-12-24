@@ -1,0 +1,52 @@
+name: Auto-label
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, ready_for_review]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    if: "!startsWith(github.head_ref, 'release-please--')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ajouter le label de type depuis le titre de la PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          TITLE="$PR_TITLE"
+          LABEL=""
+
+          case "$TITLE" in
+            feat:*|perf:*|refactor:*) LABEL="enhancement" ;;
+            fix:*|revert:*)           LABEL="bug" ;;
+            docs:*)                   LABEL="documentation" ;;
+            ci:*|build:*)             LABEL="ci" ;;
+            chore:*|test:*|style:*)   LABEL="chore" ;;
+          esac
+
+          if [ -z "$LABEL" ]; then
+            echo "::notice::Aucun préfixe conventional commit détecté dans le titre — aucun label automatique ajouté."
+            exit 0
+          fi
+
+          CURRENT_LABELS=$(gh api repos/${{ github.repository }}/issues/$PR_NUMBER --jq '[.labels[].name] | join(",")')
+          echo "Labels actuels : $CURRENT_LABELS"
+
+          IFS=',' read -ra ARR <<< "$CURRENT_LABELS"
+          for l in "${ARR[@]}"; do
+            case "$l" in
+              bug|enhancement|documentation|release|ci|chore)
+                echo "::notice::La PR a déjà un label de type ($l) — aucun changement."
+                exit 0
+                ;;
+            esac
+          done
+
+          gh api --method POST repos/${{ github.repository }}/issues/$PR_NUMBER/labels \
+            -f "labels[]=$LABEL" --silent
+          echo "Label '$LABEL' ajouté automatiquement (déduit du titre : $TITLE)"

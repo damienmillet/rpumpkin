@@ -6,7 +6,7 @@ description = "Solution unifiée pour ajouter des notions de RolePlay Minecraft 
 license = "MIT"
 
 [dependencies]
-pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin", tag = "0.3.0+26.4-26.70" }
+pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin", tag = "0.3.1+26.4.1-26.70" }
 serde_json = "1.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 base64 = "0.22"

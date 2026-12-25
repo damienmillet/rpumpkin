@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pumpkin_tag: ["0.3.0+26.4-26.70"]
+        pumpkin_tag: ["0.3.1+26.4.1-26.70"]
     steps:
       - uses: actions/checkout@v4
 

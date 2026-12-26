@@ -5,6 +5,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.2.9](https://github.com/damienmillet/rpumpkin/compare/v0.2.8...v0.2.9) (2026-12-26)
+
+
+### CI
+
+* fix release workflow, auto-label in CI, and gate release-please on CI success ([#75](https://github.com/damienmillet/rpumpkin/issues/75)) ([ca50e82](https://github.com/damienmillet/rpumpkin/commit/ca50e82fa9ce522bdb6b9120fbc99a779d2e3642))
+* remove check-ci-success gate from release-please ([#76](https://github.com/damienmillet/rpumpkin/issues/76)) ([fae99a8](https://github.com/damienmillet/rpumpkin/commit/fae99a87ecc09a4ee50a41ee4ef1058d389bd3a8))
+
+
+### Miscellaneous
+
+* update Pumpkin dependency to 0.3.1+26.4.1-26.70 ([#79](https://github.com/damienmillet/rpumpkin/issues/79)) ([e5a0a28](https://github.com/damienmillet/rpumpkin/commit/e5a0a2878ef70b18bfa3226d4d163c97583fe62c))
+
 ## [0.2.8](https://github.com/damienmillet/rpumpkin/compare/v0.2.7...v0.2.8) (2026-12-24)
 
 

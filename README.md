@@ -190,9 +190,9 @@ The plugin is compiled to WebAssembly (`wasm32-wasip3`): a single `rpumpkin.wasm
 
 ### Pumpkin server compatibility
 
-The plugin is built against the Pumpkin `0.3.0+26.4-26.70` plugin API and targets server release `0.3.0+26.4-26.70`.
+The plugin is built against the Pumpkin `0.3.1+26.4.1-26.70` plugin API and targets server release `0.3.1+26.4.1-26.70`.
 
-It uses the v0.2 WIT ABI (`pumpkin:plugin@0.2.0`), which is incompatible with the previous v0.1 ABI (`pumpkin:plugin@0.1.0`) used by Pumpkin 0.2.x releases. Plugins built against 0.3.0+ will not load on 0.2.x servers and vice versa. The CI builds the WASM against the supported tag on every push/PR (`.github/workflows/ci.yml`, `compat` job).
+It uses the v0.2 WIT ABI (`pumpkin:plugin@0.2.1`), which is incompatible with the previous v0.1 ABI (`pumpkin:plugin@0.1.0`) used by Pumpkin 0.2.x releases. Plugins built against 0.3.0+ will not load on 0.2.x servers and vice versa. The CI builds the WASM against the supported tag on every push/PR (`.github/workflows/ci.yml`, `compat` job).
 
 ## CI & release pipeline
 
@@ -209,7 +209,7 @@ The whole publication flow is automated with three workflows:
 On every pull request, except release-please Release PRs (branches `release-please--*`) which are skipped. A per-PR concurrency group cancels obsolete runs when new commits are pushed:
 
 - `check` job: `cargo fmt --check`, `cargo clippy --release -- -D warnings`, WASM build (`wasm32-wasip3`) + binary check.
-- `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.3.0+26.4-26.70`).
+- `compat` job (matrix): builds the WASM against each supported Pumpkin tag (`0.3.1+26.4.1-26.70`).
 - `labels` job: the PR must carry at least one type label (`bug`, `enhancement`, `documentation`, `release`, `ci`, `chore`).
 - `i18n` job: `lang/en.json` and `lang/fr.json` must contain exactly the same translation keys.
 - `docs` job: the `<!-- rpumpkin-version: ... -->` marker in `README.md` must match the `version` in `Cargo.toml`.
@@ -245,7 +245,7 @@ On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track` 
 6. if signing is enabled: signs the WASM in place with `sign-pumpkin-plugin`, then verifies the signature and produces a cleaned Market component with `verify-pumpkin-plugin` (the GitHub release keeps the signed artifact; the Market receives the clean component for dynamic signing),
 7. detects optional media files (`market/icon.png`, `market/screenshots/*`),
 8. extracts release notes from `CHANGELOG.md`,
-9. updates the GitHub release created by Release Please — or creates it for a manual tag — with the name **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.0+26.4-26.70_0.1.0`), the WASM attached and the matching `CHANGELOG.md` section as release notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
+9. updates the GitHub release created by Release Please — or creates it for a manual tag — with the name **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.1+26.4.1-26.70_0.1.0`), the WASM attached and the matching `CHANGELOG.md` section as release notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
 10. publishes to the Pumpkin Market with the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action (pinned to `v1.1.0`): full listing metadata (display name, category `Other`, keywords, source link, localized descriptions, commands), optional icon and screenshots, release notes from `CHANGELOG.md`, and signature verification when enabled. The track is derived from the tag suffix (`stable` by default), and the upload is skipped when the listing already has the version (idempotent — safe to retry). The listing is resolved by `vars.PUMPKIN_MARKET_PLUGIN_ID`, falling back to the ID `157`. A `dry-run` dispatch input validates everything without writing to the Market.
 
 ### Publishing to the Pumpkin Market

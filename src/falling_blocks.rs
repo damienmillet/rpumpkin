@@ -28,20 +28,21 @@
 //! block is below (normal building is unaffected).
 //!
 //! On top of that, **support blocks** project support to the falling
-//! blocks **above them**, within a horizontal range of `support-range`
-//! blocks (square area). A support block is:
-//! - any block listed in `support-blocks` (configuration),
+//! blocks **above them**, within a horizontal range (square area). A
+//! support block is:
+//! - any block listed in `support-blocks`, which maps each block ID to its
+//!   own range (per-material beams: wood short, stone long, ...),
 //! - any **upside-down stair** (base towards the sky, `half=top`), whatever
 //!   its material — detected automatically via block state properties.
 //!
-//! Support blocks never fall themselves, even if listed in `blocks`.
-//! This allows overhangs: a beam of upside-down stairs holds the falling
-//! blocks above it even when they have air below, over `support-range`
-//! blocks horizontally.
+//! The range of a support is its `support-blocks` entry when present, else
+//! the default `support-range`. Support blocks never fall themselves, even
+//! if listed in `blocks`. This allows overhangs: a beam of upside-down
+//! stairs holds the falling blocks above it even when they have air below.
 //!
 //! Settings are persisted in `<data_folder>/falling_blocks.json`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use pumpkin_plugin_api::command::{
     Command, CommandError, CommandNode, CommandSender, ConsumedArgs,
@@ -92,11 +93,13 @@ pub struct Settings {
     pub enabled: bool,
     /// Block IDs eligible for falling (normalized, e.g. `minecraft:raw_iron_block`).
     pub blocks: HashSet<String>,
-    /// Block IDs projecting support (normalized). Upside-down stairs are
-    /// always supports, even when absent from this list.
-    pub support_blocks: HashSet<String>,
-    /// Horizontal range (in blocks, square area) over which a support
-    /// block holds the falling blocks above it. 0 = no projection.
+    /// Support blocks (normalized block ID) mapped to their individual
+    /// projection range. Upside-down stairs are always supports, even when
+    /// absent from this map.
+    pub support_blocks: HashMap<String, u32>,
+    /// Default horizontal range (in blocks, square area) for support blocks
+    /// not listed in `support_blocks` (including auto-detected upside-down
+    /// stairs). 0 = no projection.
     pub support_range: u32,
     /// Maximum number of queued positions (bounded queue).
     pub max_queue_size: usize,
@@ -113,7 +116,7 @@ impl Default for Settings {
             blocks: ["minecraft:raw_iron_block".to_string()]
                 .into_iter()
                 .collect(),
-            support_blocks: HashSet::new(),
+            support_blocks: HashMap::new(),
             support_range: DEFAULT_SUPPORT_RANGE,
             max_queue_size: DEFAULT_MAX_QUEUE_SIZE,
             max_chain_depth: DEFAULT_MAX_CHAIN_DEPTH,
@@ -142,14 +145,35 @@ impl Settings {
                             settings.blocks = blocks;
                         }
                     }
-                    if let Some(v) = map.get("support-blocks").and_then(|v| v.as_array()) {
-                        settings.support_blocks = v
-                            .iter()
-                            .filter_map(|e| e.as_str().map(crate::sightline::normalize_block))
-                            .collect();
-                    }
                     if let Some(v) = map.get("support-range").and_then(|v| v.as_u64()) {
                         settings.support_range = (v as u32).clamp(0, 16);
+                    }
+                    if let Some(v) = map.get("support-blocks") {
+                        match v {
+                            // Map format: block ID -> individual range.
+                            serde_json::Value::Object(entries) => {
+                                for (name, range) in entries {
+                                    if let Some(r) = range.as_u64() {
+                                        settings.support_blocks.insert(
+                                            crate::sightline::normalize_block(name),
+                                            (r as u32).clamp(0, 16),
+                                        );
+                                    }
+                                }
+                            }
+                            // List format: each entry gets the default range.
+                            serde_json::Value::Array(list) => {
+                                for e in list {
+                                    if let Some(name) = e.as_str() {
+                                        settings.support_blocks.insert(
+                                            crate::sightline::normalize_block(name),
+                                            settings.support_range,
+                                        );
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                     if let Some(v) = map.get("max-queue-size").and_then(|v| v.as_u64()) {
                         settings.max_queue_size = (v as usize).clamp(1, 4096);
@@ -184,13 +208,16 @@ impl Settings {
                 .map(|s| serde_json::Value::String(s.clone()))
                 .collect::<Vec<_>>()
         };
+        let mut support = serde_json::Map::new();
+        let mut entries: Vec<(&String, &u32)> = self.support_blocks.iter().collect();
+        entries.sort_by(|a, b| a.0.cmp(b.0));
+        for (name, range) in entries {
+            support.insert(name.clone(), (*range as u64).into());
+        }
         let mut map = serde_json::Map::new();
         map.insert("enabled".into(), self.enabled.into());
         map.insert("blocks".into(), to_sorted_json(&self.blocks).into());
-        map.insert(
-            "support-blocks".into(),
-            to_sorted_json(&self.support_blocks).into(),
-        );
+        map.insert("support-blocks".into(), serde_json::Value::Object(support));
         map.insert("support-range".into(), (self.support_range as u64).into());
         map.insert("max-queue-size".into(), (self.max_queue_size as u64).into());
         map.insert(
@@ -245,10 +272,32 @@ fn is_support_block(settings: &Settings, state: &pumpkin_plugin_api::BlockState)
     if state.is_air {
         return false;
     }
-    if settings.support_blocks.contains(&state.block_name) {
+    if settings.support_blocks.contains_key(&state.block_name) {
         return true;
     }
     is_upside_down_stair(state)
+}
+
+/// Returns the projection range of a support block: its individual range
+/// when listed in `support-blocks`, else the default `support-range`.
+fn support_range_for(settings: &Settings, block_name: &str) -> u32 {
+    settings
+        .support_blocks
+        .get(block_name)
+        .copied()
+        .unwrap_or(settings.support_range)
+}
+
+/// Returns the largest range any support block can project, used to bound
+/// projection scans.
+fn max_support_range(settings: &Settings) -> u32 {
+    settings
+        .support_blocks
+        .values()
+        .copied()
+        .max()
+        .unwrap_or(0)
+        .max(settings.support_range)
 }
 
 /// Returns whether the horizontal offset `(dx, dz)` is within `range`
@@ -257,8 +306,9 @@ fn horizontal_distance_within(dx: i32, dz: i32, range: u32) -> bool {
     dx.unsigned_abs().max(dz.unsigned_abs()) <= range
 }
 
-/// Returns whether a support block at the level directly below `pos`,
-/// within `support-range` blocks horizontally, holds the block at `pos`.
+/// Returns whether a support block at the level directly below `pos` holds
+/// the block at `pos`: the scan covers the largest configured range, and
+/// each support found only holds `pos` when it is within *its own* range.
 /// This is what allows overhangs: a beam of support blocks holds the
 /// falling blocks above it even when they have air below.
 fn has_support_projection(
@@ -266,21 +316,22 @@ fn has_support_projection(
     world: &pumpkin_plugin_api::World,
     pos: BlockPos,
 ) -> bool {
-    let range = settings.support_range as i32;
-    if range <= 0 {
+    let max_range = max_support_range(settings) as i32;
+    if max_range <= 0 {
         return false;
     }
-    for dx in -range..=range {
-        for dz in -range..=range {
-            if !horizontal_distance_within(dx, dz, settings.support_range) {
-                continue;
-            }
+    for dx in -max_range..=max_range {
+        for dz in -max_range..=max_range {
             let candidate = world.get_block_state(BlockPos {
                 x: pos.x + dx,
                 y: pos.y - 1,
                 z: pos.z + dz,
             });
-            if is_support_block(settings, &candidate) {
+            if !is_support_block(settings, &candidate) {
+                continue;
+            }
+            let range = support_range_for(settings, &candidate.block_name);
+            if horizontal_distance_within(dx, dz, range) {
                 return true;
             }
         }
@@ -553,8 +604,8 @@ mod tests {
         s.enabled = true;
         s.blocks.insert("minecraft:anvil".to_string());
         s.support_blocks
-            .insert("minecraft:stone_brick_wall".to_string());
-        s.support_range = 5;
+            .insert("minecraft:stone_brick_wall".to_string(), 5);
+        s.support_range = 3;
         s.max_queue_size = 42;
         s.save(&path).unwrap();
 
@@ -562,11 +613,68 @@ mod tests {
         assert!(loaded.enabled);
         assert!(loaded.blocks.contains("minecraft:anvil"));
         assert!(loaded.blocks.contains("minecraft:raw_iron_block"));
-        assert!(loaded.support_blocks.contains("minecraft:stone_brick_wall"));
-        assert_eq!(loaded.support_range, 5);
+        assert_eq!(
+            loaded.support_blocks.get("minecraft:stone_brick_wall"),
+            Some(&5)
+        );
+        assert_eq!(loaded.support_range, 3);
         assert_eq!(loaded.max_queue_size, 42);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn support_blocks_list_format_uses_default_range() {
+        let dir = std::env::temp_dir().join(format!("rpumpkin-fb-test3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = format!("{}/falling_blocks.json", dir.to_str().unwrap());
+
+        std::fs::write(
+            &path,
+            r#"{"support-range": 4, "support-blocks": ["minecraft:oak_stairs", "stone_brick_wall"]}"#,
+        )
+        .unwrap();
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.support_blocks.get("minecraft:oak_stairs"), Some(&4));
+        assert_eq!(
+            loaded.support_blocks.get("minecraft:stone_brick_wall"),
+            Some(&4)
+        );
+
+        std::fs::write(
+            &path,
+            r#"{"support-range": 2, "support-blocks": {"minecraft:oak_stairs": 6, "minecraft:stone_stairs": 1}}"#,
+        )
+        .unwrap();
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.support_blocks.get("minecraft:oak_stairs"), Some(&6));
+        assert_eq!(
+            loaded.support_blocks.get("minecraft:stone_stairs"),
+            Some(&1)
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn support_range_per_material() {
+        let mut s = Settings::default();
+        s.support_range = 2;
+        s.support_blocks
+            .insert("minecraft:stone_stairs".to_string(), 5);
+
+        // Listed support: its own range wins over the default.
+        assert_eq!(support_range_for(&s, "minecraft:stone_stairs"), 5);
+        // Unlisted support (e.g. auto-detected upside-down oak stairs):
+        // falls back to the default range.
+        assert_eq!(support_range_for(&s, "minecraft:oak_stairs"), 2);
+        // Scan bound: largest of default and individual ranges.
+        assert_eq!(max_support_range(&s), 5);
+        s.support_blocks.clear();
+        assert_eq!(max_support_range(&s), 2);
+        s.support_range = 0;
+        assert_eq!(max_support_range(&s), 0);
     }
 
     #[test]

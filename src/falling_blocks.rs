@@ -12,14 +12,25 @@
 //!    with block state NBT.
 //!
 //! This conversion is **not atomic**: if the summon fails after the block
-//! was removed, a rollback restores the original block. Command feedback
-//! may reach the console and operators.
+//! was removed, the block is lost. Command feedback may reach the console
+//! and operators.
 //!
 //! Detection uses `BlockPlaceEvent` (player places a configured block above
 //! air) and `BlockPhysicsEvent` (a neighbor update reaches a configured
 //! block whose support was removed). Detected positions are pushed into a
 //! bounded, deduplicated queue processed on server ticks. Chain depth is
 //! tracked to prevent infinite cascade loops.
+//!
+//! # Support blocks
+//!
+//! A configured block does **not** fall when laterally held by a support
+//! block (checked in the 4 horizontal directions):
+//! - any block listed in `support-blocks` (configuration),
+//! - any **upside-down stair** (base towards the sky, `half=top`), whatever
+//!   its material — detected automatically via block state properties.
+//!
+//! An upside-down stair is never treated as a falling block itself, even
+//! if its block ID is listed in `blocks`.
 //!
 //! Settings are persisted in `<data_folder>/falling_blocks.json`.
 
@@ -72,6 +83,9 @@ pub struct Settings {
     pub enabled: bool,
     /// Block IDs eligible for falling (normalized, e.g. `minecraft:raw_iron_block`).
     pub blocks: HashSet<String>,
+    /// Block IDs that hold falling blocks laterally (normalized).
+    /// Upside-down stairs are always supports, even when absent from this list.
+    pub support_blocks: HashSet<String>,
     /// Maximum number of queued positions (bounded queue).
     pub max_queue_size: usize,
     /// Maximum chain depth for cascade falls.
@@ -87,6 +101,7 @@ impl Default for Settings {
             blocks: ["minecraft:raw_iron_block".to_string()]
                 .into_iter()
                 .collect(),
+            support_blocks: HashSet::new(),
             max_queue_size: DEFAULT_MAX_QUEUE_SIZE,
             max_chain_depth: DEFAULT_MAX_CHAIN_DEPTH,
             check_interval_ticks: DEFAULT_CHECK_INTERVAL_TICKS,
@@ -114,6 +129,12 @@ impl Settings {
                             settings.blocks = blocks;
                         }
                     }
+                    if let Some(v) = map.get("support-blocks").and_then(|v| v.as_array()) {
+                        settings.support_blocks = v
+                            .iter()
+                            .filter_map(|e| e.as_str().map(crate::sightline::normalize_block))
+                            .collect();
+                    }
                     if let Some(v) = map.get("max-queue-size").and_then(|v| v.as_u64()) {
                         settings.max_queue_size = (v as usize).clamp(1, 4096);
                     }
@@ -139,15 +160,21 @@ impl Settings {
 
     /// Serializes settings to readable JSON.
     pub fn to_json(&self) -> String {
-        let mut blocks: Vec<&String> = self.blocks.iter().collect();
-        blocks.sort();
-        let blocks_json: Vec<serde_json::Value> = blocks
-            .into_iter()
-            .map(|s| serde_json::Value::String(s.clone()))
-            .collect();
+        let to_sorted_json = |set: &HashSet<String>| {
+            let mut items: Vec<&String> = set.iter().collect();
+            items.sort();
+            items
+                .into_iter()
+                .map(|s| serde_json::Value::String(s.clone()))
+                .collect::<Vec<_>>()
+        };
         let mut map = serde_json::Map::new();
         map.insert("enabled".into(), self.enabled.into());
-        map.insert("blocks".into(), blocks_json.into());
+        map.insert("blocks".into(), to_sorted_json(&self.blocks).into());
+        map.insert(
+            "support-blocks".into(),
+            to_sorted_json(&self.support_blocks).into(),
+        );
         map.insert("max-queue-size".into(), (self.max_queue_size as u64).into());
         map.insert(
             "max-chain-depth".into(),
@@ -169,6 +196,83 @@ fn settings_path() -> String {
 /// Returns whether `block_name` is a configured falling block.
 fn is_falling_block(settings: &Settings, block_name: &str) -> bool {
     settings.blocks.contains(block_name)
+}
+
+/// Returns whether `block_name` looks like a stair (vanilla naming
+/// convention: `oak_stairs`, `stone_brick_stairs`, ...).
+fn is_stair_name(block_name: &str) -> bool {
+    block_name.ends_with("_stairs")
+}
+
+/// Returns whether the property list contains `half=top` (base towards the
+/// sky, i.e. an upside-down stair).
+fn has_half_top(properties: &[(String, String)]) -> bool {
+    properties.iter().any(|(k, v)| k == "half" && v == "top")
+}
+
+/// Returns whether the block state is an upside-down stair (base towards
+/// the sky). Detected automatically, whatever the material: such a stair
+/// acts as a support and is never a falling block itself.
+fn is_upside_down_stair(state: &pumpkin_plugin_api::BlockState) -> bool {
+    if !is_stair_name(&state.block_name) {
+        return false;
+    }
+    let properties = pumpkin_plugin_api::world::get_block_properties(state.id);
+    has_half_top(&properties)
+}
+
+/// Returns whether the block state acts as a lateral support for falling
+/// blocks: either listed in `support-blocks` or an upside-down stair.
+fn is_support_block(settings: &Settings, state: &pumpkin_plugin_api::BlockState) -> bool {
+    if state.is_air {
+        return false;
+    }
+    if settings.support_blocks.contains(&state.block_name) {
+        return true;
+    }
+    is_upside_down_stair(state)
+}
+
+/// Horizontal neighbor offsets (N/S/E/W) checked for lateral support.
+const HORIZONTAL_OFFSETS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+/// Returns whether a support block holds the block at `pos` laterally
+/// (any of the 4 horizontal neighbors).
+fn has_lateral_support(
+    settings: &Settings,
+    world: &pumpkin_plugin_api::World,
+    pos: BlockPos,
+) -> bool {
+    HORIZONTAL_OFFSETS.iter().any(|(dx, dz)| {
+        let neighbor = world.get_block_state(BlockPos {
+            x: pos.x + dx,
+            y: pos.y,
+            z: pos.z + dz,
+        });
+        is_support_block(settings, &neighbor)
+    })
+}
+
+/// Returns whether the block state at `pos` may fall: configured falling
+/// block, not an upside-down stair, nothing solid below, no lateral
+/// support.
+fn should_fall(settings: &Settings, world: &pumpkin_plugin_api::World, pos: BlockPos) -> bool {
+    let state = world.get_block_state(pos);
+    if state.is_air || !is_falling_block(settings, &state.block_name) {
+        return false;
+    }
+    if is_upside_down_stair(&state) {
+        return false;
+    }
+    let below = world.get_block_state(BlockPos {
+        x: pos.x,
+        y: pos.y - 1,
+        z: pos.z,
+    });
+    if !below.is_air && !below.replaceable {
+        return false;
+    }
+    !has_lateral_support(settings, world, pos)
 }
 
 /// Pushes a position into the queue if not already present and the queue
@@ -194,9 +298,9 @@ fn enqueue(pending: PendingFall) -> bool {
     })
 }
 
-/// Checks whether the block at `pos` in `world` is a configured falling
-/// block and the block directly below is air or replaceable. If so, the
-/// position is enqueued for conversion.
+/// Checks whether the block at `pos` in `world` should fall (configured
+/// falling block, unsupported below and laterally). If so, the position
+/// is enqueued for conversion.
 fn try_enqueue_fall(world: &pumpkin_plugin_api::World, pos: BlockPos, depth: u32) {
     let settings = crate::with_state(|s| s.falling_blocks.clone());
     if !settings.enabled {
@@ -205,16 +309,7 @@ fn try_enqueue_fall(world: &pumpkin_plugin_api::World, pos: BlockPos, depth: u32
     if depth > settings.max_chain_depth {
         return;
     }
-    let state = world.get_block_state(pos);
-    if state.is_air || !is_falling_block(&settings, &state.block_name) {
-        return;
-    }
-    let below = world.get_block_state(BlockPos {
-        x: pos.x,
-        y: pos.y - 1,
-        z: pos.z,
-    });
-    if !below.is_air && !below.replaceable {
+    if !should_fall(&settings, world, pos) {
         return;
     }
     let world_name = world.get_name();
@@ -247,18 +342,10 @@ async fn convert_to_falling(
     pending: &PendingFall,
 ) {
     let settings = crate::with_state(|s| s.falling_blocks.clone());
+    if !should_fall(&settings, world, pending.pos) {
+        return;
+    }
     let state = world.get_block_state(pending.pos);
-    if state.is_air || !is_falling_block(&settings, &state.block_name) {
-        return;
-    }
-    let below = world.get_block_state(BlockPos {
-        x: pending.pos.x,
-        y: pending.pos.y - 1,
-        z: pending.pos.z,
-    });
-    if !below.is_air && !below.replaceable {
-        return;
-    }
     let block_name = state.block_name.clone();
 
     world
@@ -414,6 +501,7 @@ mod tests {
         let s = Settings::default();
         assert!(!s.enabled);
         assert!(s.blocks.contains("minecraft:raw_iron_block"));
+        assert!(s.support_blocks.is_empty());
         assert_eq!(s.max_queue_size, DEFAULT_MAX_QUEUE_SIZE);
         assert_eq!(s.max_chain_depth, DEFAULT_MAX_CHAIN_DEPTH);
     }
@@ -428,6 +516,8 @@ mod tests {
         let mut s = Settings::default();
         s.enabled = true;
         s.blocks.insert("minecraft:anvil".to_string());
+        s.support_blocks
+            .insert("minecraft:stone_brick_wall".to_string());
         s.max_queue_size = 42;
         s.save(&path).unwrap();
 
@@ -435,9 +525,42 @@ mod tests {
         assert!(loaded.enabled);
         assert!(loaded.blocks.contains("minecraft:anvil"));
         assert!(loaded.blocks.contains("minecraft:raw_iron_block"));
+        assert!(loaded.support_blocks.contains("minecraft:stone_brick_wall"));
         assert_eq!(loaded.max_queue_size, 42);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stair_name_detection() {
+        assert!(is_stair_name("minecraft:oak_stairs"));
+        assert!(is_stair_name("minecraft:stone_brick_stairs"));
+        assert!(!is_stair_name("minecraft:oak_slab"));
+        assert!(!is_stair_name("minecraft:raw_iron_block"));
+        assert!(!is_stair_name("minecraft:oak_trapdoor"));
+    }
+
+    #[test]
+    fn half_top_detection() {
+        let props = vec![
+            ("facing".to_string(), "north".to_string()),
+            ("half".to_string(), "top".to_string()),
+            ("shape".to_string(), "straight".to_string()),
+        ];
+        assert!(has_half_top(&props));
+
+        let props_bottom = vec![
+            ("facing".to_string(), "north".to_string()),
+            ("half".to_string(), "bottom".to_string()),
+        ];
+        assert!(!has_half_top(&props_bottom));
+
+        let props_no_half = vec![("facing".to_string(), "north".to_string())];
+        assert!(!has_half_top(&props_no_half));
+
+        // "upper" (doors, tall flowers) is not "top" (stairs, trapdoors).
+        let props_upper = vec![("half".to_string(), "upper".to_string())];
+        assert!(!has_half_top(&props_upper));
     }
 
     #[test]

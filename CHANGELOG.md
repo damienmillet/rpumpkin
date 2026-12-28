@@ -5,6 +5,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.3.0](https://github.com/damienmillet/rpumpkin/compare/v0.2.9...v0.3.0) (2026-12-28)
+
+
+### Features
+
+* add experimental falling block physics prototype (disabled by default) ([#81](https://github.com/damienmillet/rpumpkin/issues/81)) ([791e50f](https://github.com/damienmillet/rpumpkin/commit/791e50f6d0f55e72d402b85431c585d438acf9c3))
+
 ## [0.2.9](https://github.com/damienmillet/rpumpkin/compare/v0.2.8...v0.2.9) (2026-12-26)
 
 

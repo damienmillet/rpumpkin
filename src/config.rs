@@ -14,6 +14,7 @@ pub const FEATURE_JOB: &str = "job";
 pub const FEATURE_BOOKS: &str = "books";
 pub const FEATURE_SIGHTLINE: &str = "sightline";
 pub const FEATURE_ALIASES: &str = "alias";
+pub const FEATURE_FALLING_BLOCKS: &str = "falling_blocks";
 
 /// Default values: (id, description, enabled).
 pub const FEATURES: &[(&str, &str, bool)] = &[
@@ -43,6 +44,11 @@ pub const FEATURES: &[(&str, &str, bool)] = &[
         FEATURE_ALIASES,
         "Configurable command aliases (/alias, aliases.json)",
         true,
+    ),
+    (
+        FEATURE_FALLING_BLOCKS,
+        "Experimental falling block physics (/fallingblocks, disabled by default)",
+        false,
     ),
 ];
 

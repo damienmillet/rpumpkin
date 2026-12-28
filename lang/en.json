@@ -45,6 +45,8 @@
   "sightline.list_empty": "&7[sightline] List '%s' is empty.",
   "sightline.list_header": "&e[sightline] %s: &f%s",
   "sightline.reloaded": "&a[sightline] Configuration reloaded.",
+  "fallingblocks.reloaded": "&a[fallingblocks] Configuration reloaded (%s blocks). Feature is enabled.",
+  "fallingblocks.reloaded_disabled": "&e[fallingblocks] Configuration reloaded (%s blocks). Feature is disabled in falling_blocks.json.",
   "alias.list_empty": "&7No aliases defined. Edit &fplugins/data/rpumpkin/aliases.json&7 or use &f/alias add <name> <command>&7.",
   "alias.list_header": "&6--- Aliases ---",
   "alias.entry": "&e/%s &7-> &f/%s",

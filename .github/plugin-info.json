@@ -95,6 +95,15 @@
         "fr-FR": "Gérer les alias de commandes — opérateurs uniquement"
       },
       "display_order": 9
+    },
+    {
+      "name": "fallingblocks",
+      "permission": "rpumpkin:command.fallingblocks",
+      "description": {
+        "en-US": "Manage experimental falling block physics — operators only",
+        "fr-FR": "Gérer la physique expérimentale des blocs tombants — opérateurs uniquement"
+      },
+      "display_order": 10
     }
   ]
 }

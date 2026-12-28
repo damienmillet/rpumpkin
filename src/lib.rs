@@ -3,12 +3,14 @@
 //! Provides persistent character sheets, RP chat (HRP/RP),
 //! RolePlay commands (/roll, /me, /do, /hrp, /sheet), job outfits
 //! with player head preservation (/job), nametags visible only
-//! with line of sight (/sightline) and configurable command
-//! aliases (/alias, aliases.json).
+//! with line of sight (/sightline), configurable command
+//! aliases (/alias, aliases.json) and experimental falling
+//! block physics (/fallingblocks, disabled by default).
 
 pub mod aliases;
 pub mod books;
 pub mod config;
+pub mod falling_blocks;
 pub mod i18n;
 pub mod sightline;
 pub mod skins;
@@ -55,6 +57,12 @@ struct State {
     sightline: sightline::Settings,
     /// Command aliases loaded from `<data_folder>/aliases.json`.
     aliases: std::collections::BTreeMap<String, String>,
+    /// Settings for the "falling_blocks" feature (`falling_blocks.json`).
+    falling_blocks: falling_blocks::Settings,
+    /// Queue of positions pending falling-block conversion.
+    falling_queue: std::collections::VecDeque<falling_blocks::PendingFall>,
+    /// Deduplication set for queued positions: (world_name, x, y, z).
+    falling_queued: std::collections::HashSet<(String, i32, i32, i32)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -70,6 +78,9 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
             books: std::collections::BTreeMap::new(),
             sightline: sightline::Settings::default(),
             aliases: std::collections::BTreeMap::new(),
+            falling_blocks: falling_blocks::Settings::default(),
+            falling_queue: std::collections::VecDeque::new(),
+            falling_queued: std::collections::HashSet::new(),
         });
     }
     f(guard.as_mut().unwrap())
@@ -598,6 +609,7 @@ impl Plugin for RPumpkin {
         let loaded_books = books::load_books(&data_folder);
         let loaded_aliases = aliases::load_aliases(&data_folder);
         let sightline_path = format!("{}/sightline.json", data_folder);
+        let falling_blocks_path = format!("{}/falling_blocks.json", data_folder);
         with_state(|s| {
             s.data_folder = data_folder;
             s.plugin_config = plugin_config;
@@ -788,6 +800,39 @@ impl Plugin for RPumpkin {
                 .register_command(
                     aliases::admin_command(),
                     "rpumpkin:command.alias.admin".to_string(),
+                )
+                .await;
+        }
+
+        if with_config(|c| c.enabled(config::FEATURE_FALLING_BLOCKS)) {
+            let falling_settings = falling_blocks::Settings::load(&falling_blocks_path);
+            with_state(|s| s.falling_blocks = falling_settings);
+
+            context.register_permission(&Permission {
+                node: "rpumpkin:command.fallingblocks".into(),
+                description: "Manage experimental falling block physics (/fallingblocks)".into(),
+                default: PermissionDefault::Op(PermissionLevel::Four),
+                children: vec![],
+            })?;
+            context.register_event_handler(
+                falling_blocks::PlaceHandler,
+                EventPriority::Normal,
+                true,
+            );
+            context.register_event_handler(
+                falling_blocks::PhysicsHandler,
+                EventPriority::Normal,
+                true,
+            );
+            context.register_event_handler(
+                falling_blocks::TickHandler,
+                EventPriority::Normal,
+                true,
+            );
+            context
+                .register_command(
+                    falling_blocks::admin_command(),
+                    "rpumpkin:command.fallingblocks".to_string(),
                 )
                 .await;
         }

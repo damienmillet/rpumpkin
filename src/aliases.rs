@@ -55,6 +55,7 @@ pub const RESERVED: &[&str] = &[
     "book",
     "sightline",
     "alias",
+    "fallingblocks",
 ];
 
 /// Returns whether `name` is a valid alias name (command literal: no

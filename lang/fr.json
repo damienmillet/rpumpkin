@@ -45,6 +45,8 @@
   "sightline.list_empty": "&7[sightline] La liste '%s' est vide.",
   "sightline.list_header": "&e[sightline] %s : &f%s",
   "sightline.reloaded": "&a[sightline] Configuration rechargée.",
+  "fallingblocks.reloaded": "&a[fallingblocks] Configuration rechargée (%s blocs). Fonctionnalité activée.",
+  "fallingblocks.reloaded_disabled": "&e[fallingblocks] Configuration rechargée (%s blocs). Fonctionnalité désactivée dans falling_blocks.json.",
   "alias.list_empty": "&7Aucun alias défini. Éditez &fplugins/data/rpumpkin/aliases.json&7 ou utilisez &f/alias add <nom> <commande>&7.",
   "alias.list_header": "&6--- Alias ---",
   "alias.entry": "&e/%s &7-> &f/%s",

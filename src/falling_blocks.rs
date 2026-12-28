@@ -23,14 +23,21 @@
 //!
 //! # Support blocks
 //!
-//! A configured block does **not** fall when laterally held by a support
-//! block (checked in the 4 horizontal directions):
+//! The fall rule follows gravel behavior: a configured block falls when
+//! the block directly below is air/replaceable, and stays when any solid
+//! block is below (normal building is unaffected).
+//!
+//! On top of that, **support blocks** project support to the falling
+//! blocks **above them**, within a horizontal range of `support-range`
+//! blocks (square area). A support block is:
 //! - any block listed in `support-blocks` (configuration),
 //! - any **upside-down stair** (base towards the sky, `half=top`), whatever
 //!   its material — detected automatically via block state properties.
 //!
-//! An upside-down stair is never treated as a falling block itself, even
-//! if its block ID is listed in `blocks`.
+//! Support blocks never fall themselves, even if listed in `blocks`.
+//! This allows overhangs: a beam of upside-down stairs holds the falling
+//! blocks above it even when they have air below, over `support-range`
+//! blocks horizontally.
 //!
 //! Settings are persisted in `<data_folder>/falling_blocks.json`.
 
@@ -57,6 +64,8 @@ const DEFAULT_MAX_QUEUE_SIZE: usize = 256;
 const DEFAULT_MAX_CHAIN_DEPTH: u32 = 64;
 /// Default interval between queue processing passes, in ticks.
 const DEFAULT_CHECK_INTERVAL_TICKS: u32 = 2;
+/// Default horizontal range over which a support block projects support.
+const DEFAULT_SUPPORT_RANGE: u32 = 2;
 
 /// Block flags used when removing a block for conversion: notify neighbors
 /// and clients, but skip drops (the block becomes a falling entity).
@@ -83,9 +92,12 @@ pub struct Settings {
     pub enabled: bool,
     /// Block IDs eligible for falling (normalized, e.g. `minecraft:raw_iron_block`).
     pub blocks: HashSet<String>,
-    /// Block IDs that hold falling blocks laterally (normalized).
-    /// Upside-down stairs are always supports, even when absent from this list.
+    /// Block IDs projecting support (normalized). Upside-down stairs are
+    /// always supports, even when absent from this list.
     pub support_blocks: HashSet<String>,
+    /// Horizontal range (in blocks, square area) over which a support
+    /// block holds the falling blocks above it. 0 = no projection.
+    pub support_range: u32,
     /// Maximum number of queued positions (bounded queue).
     pub max_queue_size: usize,
     /// Maximum chain depth for cascade falls.
@@ -102,6 +114,7 @@ impl Default for Settings {
                 .into_iter()
                 .collect(),
             support_blocks: HashSet::new(),
+            support_range: DEFAULT_SUPPORT_RANGE,
             max_queue_size: DEFAULT_MAX_QUEUE_SIZE,
             max_chain_depth: DEFAULT_MAX_CHAIN_DEPTH,
             check_interval_ticks: DEFAULT_CHECK_INTERVAL_TICKS,
@@ -134,6 +147,9 @@ impl Settings {
                             .iter()
                             .filter_map(|e| e.as_str().map(crate::sightline::normalize_block))
                             .collect();
+                    }
+                    if let Some(v) = map.get("support-range").and_then(|v| v.as_u64()) {
+                        settings.support_range = (v as u32).clamp(0, 16);
                     }
                     if let Some(v) = map.get("max-queue-size").and_then(|v| v.as_u64()) {
                         settings.max_queue_size = (v as usize).clamp(1, 4096);
@@ -175,6 +191,7 @@ impl Settings {
             "support-blocks".into(),
             to_sorted_json(&self.support_blocks).into(),
         );
+        map.insert("support-range".into(), (self.support_range as u64).into());
         map.insert("max-queue-size".into(), (self.max_queue_size as u64).into());
         map.insert(
             "max-chain-depth".into(),
@@ -221,8 +238,9 @@ fn is_upside_down_stair(state: &pumpkin_plugin_api::BlockState) -> bool {
     has_half_top(&properties)
 }
 
-/// Returns whether the block state acts as a lateral support for falling
-/// blocks: either listed in `support-blocks` or an upside-down stair.
+/// Returns whether the block state is a support block: either listed in
+/// `support-blocks` or an upside-down stair. Support blocks never fall
+/// themselves and project support to the falling blocks above them.
 fn is_support_block(settings: &Settings, state: &pumpkin_plugin_api::BlockState) -> bool {
     if state.is_air {
         return false;
@@ -233,35 +251,52 @@ fn is_support_block(settings: &Settings, state: &pumpkin_plugin_api::BlockState)
     is_upside_down_stair(state)
 }
 
-/// Horizontal neighbor offsets (N/S/E/W) checked for lateral support.
-const HORIZONTAL_OFFSETS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+/// Returns whether the horizontal offset `(dx, dz)` is within `range`
+/// blocks (square area, Chebyshev distance).
+fn horizontal_distance_within(dx: i32, dz: i32, range: u32) -> bool {
+    dx.unsigned_abs().max(dz.unsigned_abs()) <= range
+}
 
-/// Returns whether a support block holds the block at `pos` laterally
-/// (any of the 4 horizontal neighbors).
-fn has_lateral_support(
+/// Returns whether a support block at the level directly below `pos`,
+/// within `support-range` blocks horizontally, holds the block at `pos`.
+/// This is what allows overhangs: a beam of support blocks holds the
+/// falling blocks above it even when they have air below.
+fn has_support_projection(
     settings: &Settings,
     world: &pumpkin_plugin_api::World,
     pos: BlockPos,
 ) -> bool {
-    HORIZONTAL_OFFSETS.iter().any(|(dx, dz)| {
-        let neighbor = world.get_block_state(BlockPos {
-            x: pos.x + dx,
-            y: pos.y,
-            z: pos.z + dz,
-        });
-        is_support_block(settings, &neighbor)
-    })
+    let range = settings.support_range as i32;
+    if range <= 0 {
+        return false;
+    }
+    for dx in -range..=range {
+        for dz in -range..=range {
+            if !horizontal_distance_within(dx, dz, settings.support_range) {
+                continue;
+            }
+            let candidate = world.get_block_state(BlockPos {
+                x: pos.x + dx,
+                y: pos.y - 1,
+                z: pos.z + dz,
+            });
+            if is_support_block(settings, &candidate) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
-/// Returns whether the block state at `pos` may fall: configured falling
-/// block, not an upside-down stair, nothing solid below, no lateral
-/// support.
+/// Returns whether the block at `pos` may fall (gravel behavior):
+/// configured falling block, not a support block itself, nothing solid
+/// directly below, and no support projection from the level below.
 fn should_fall(settings: &Settings, world: &pumpkin_plugin_api::World, pos: BlockPos) -> bool {
     let state = world.get_block_state(pos);
     if state.is_air || !is_falling_block(settings, &state.block_name) {
         return false;
     }
-    if is_upside_down_stair(&state) {
+    if is_support_block(settings, &state) {
         return false;
     }
     let below = world.get_block_state(BlockPos {
@@ -272,7 +307,7 @@ fn should_fall(settings: &Settings, world: &pumpkin_plugin_api::World, pos: Bloc
     if !below.is_air && !below.replaceable {
         return false;
     }
-    !has_lateral_support(settings, world, pos)
+    !has_support_projection(settings, world, pos)
 }
 
 /// Pushes a position into the queue if not already present and the queue
@@ -502,6 +537,7 @@ mod tests {
         assert!(!s.enabled);
         assert!(s.blocks.contains("minecraft:raw_iron_block"));
         assert!(s.support_blocks.is_empty());
+        assert_eq!(s.support_range, DEFAULT_SUPPORT_RANGE);
         assert_eq!(s.max_queue_size, DEFAULT_MAX_QUEUE_SIZE);
         assert_eq!(s.max_chain_depth, DEFAULT_MAX_CHAIN_DEPTH);
     }
@@ -518,6 +554,7 @@ mod tests {
         s.blocks.insert("minecraft:anvil".to_string());
         s.support_blocks
             .insert("minecraft:stone_brick_wall".to_string());
+        s.support_range = 5;
         s.max_queue_size = 42;
         s.save(&path).unwrap();
 
@@ -526,9 +563,26 @@ mod tests {
         assert!(loaded.blocks.contains("minecraft:anvil"));
         assert!(loaded.blocks.contains("minecraft:raw_iron_block"));
         assert!(loaded.support_blocks.contains("minecraft:stone_brick_wall"));
+        assert_eq!(loaded.support_range, 5);
         assert_eq!(loaded.max_queue_size, 42);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn support_range_geometry() {
+        // Square area (Chebyshev distance): range 2 covers a 5x5 square.
+        assert!(horizontal_distance_within(0, 0, 2));
+        assert!(horizontal_distance_within(2, 0, 2));
+        assert!(horizontal_distance_within(0, -2, 2));
+        assert!(horizontal_distance_within(2, 2, 2));
+        assert!(horizontal_distance_within(-2, -2, 2));
+        assert!(!horizontal_distance_within(3, 0, 2));
+        assert!(!horizontal_distance_within(0, 3, 2));
+        assert!(!horizontal_distance_within(3, 3, 2));
+        // Range 0: only the directly-below position (handled by base rule).
+        assert!(horizontal_distance_within(0, 0, 0));
+        assert!(!horizontal_distance_within(1, 0, 0));
     }
 
     #[test]

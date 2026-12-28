@@ -142,6 +142,7 @@ Two gates must be open for the feature to activate:
   "enabled": false,
   "blocks": ["minecraft:raw_iron_block"],
   "support-blocks": [],
+  "support-range": 2,
   "max-queue-size": 256,
   "max-chain-depth": 64,
   "check-interval-ticks": 2
@@ -151,18 +152,21 @@ Two gates must be open for the feature to activate:
 Fields:
 - `enabled` — master switch for the feature (default `false`)
 - `blocks` — block IDs eligible for falling (default: `["minecraft:raw_iron_block"]`)
-- `support-blocks` — block IDs that hold falling blocks laterally (default: `[]`)
+- `support-blocks` — block IDs projecting support (default: `[]`)
+- `support-range` — horizontal range (square area) over which a support block holds the falling blocks above it (default `2`, max `16`, `0` = no projection)
 - `max-queue-size` — maximum number of positions waiting in the queue (default `256`, max `4096`)
 - `max-chain-depth` — maximum cascade depth when a landing triggers further falls (default `64`, max `256`)
 - `check-interval-ticks` — tick interval between queue processing passes (default `2`)
 
 **How it works:** `BlockPlaceEvent` and `BlockPhysicsEvent` handlers detect configured blocks that lose their support. Detected positions are pushed into a bounded, deduplicated queue processed on server ticks. Conversion sets the block to air (no drops) then summons a `minecraft:falling_block` entity via `execute_command` with block state NBT — the plugin API has no direct method for arbitrary falling block states (generic falling entities are created as sand).
 
-**Support blocks:** a configured block does **not** fall when held laterally (4 horizontal neighbors) by:
-- a block listed in `support-blocks`, or
-- an **upside-down stair** (base towards the sky, `half=top`), whatever its material — detected automatically via block state properties. An upside-down stair is never a falling block itself, even if listed in `blocks`.
+**Gravel behavior:** a configured block falls when the block directly below is air/replaceable, and stays when any solid block is below. Normal building is unaffected.
 
-This allows building overhangs and supported structures: place upside-down stairs (or configured support blocks) next to falling blocks to hold them in place.
+**Support blocks:** support blocks never fall themselves (even if listed in `blocks`) and hold the falling blocks **above them** within `support-range` blocks horizontally (square area). A support block is:
+- a block listed in `support-blocks`, or
+- an **upside-down stair** (base towards the sky, `half=top`), whatever its material — detected automatically via block state properties.
+
+This enables **overhangs** without bridling creativity: place a beam of upside-down stairs under the edge of a structure, and the falling blocks above it stay in place within the support range, even with air below them. Example with `support-range: 2` — one stair at the wall holds a 5x5 area of falling blocks on the level above.
 
 **Known limitations:**
 - Conversion is **not atomic**: if the summon command fails after the block was removed, the block is lost.

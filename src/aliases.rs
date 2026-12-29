@@ -58,6 +58,7 @@ pub const RESERVED: &[&str] = &[
     "alias",
     "fallingblocks",
     "growthdelay",
+    "autoplant",
     "rpumpkin",
 ];
 

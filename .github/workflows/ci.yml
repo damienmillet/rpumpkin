@@ -11,6 +11,9 @@ permissions:
   contents: read
   pull-requests: read
 
+env:
+  CARGO_BUILD_WARNINGS: deny
+
 jobs:
   check:
     if: "!startsWith(github.head_ref, 'release-please--')"
@@ -29,7 +32,7 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy
-        run: cargo clippy --release -- -D warnings
+        run: cargo clippy --release
 
       - name: Build (wasm32-wasip3)
         run: cargo build --release
@@ -48,19 +51,42 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Détecter un build de compatibilité distinct
+        id: compat_required
+        env:
+          MATRIX_TAG: ${{ matrix.pumpkin_tag }}
+        run: |
+          CURRENT_TAG=$(sed -n 's/^pumpkin-plugin-api = { git = "[^"]*", tag = "\([^"]*\)" }/\1/p' Cargo.toml | head -1)
+          if [ -z "$CURRENT_TAG" ]; then
+            echo "::error::Impossible d'extraire le tag Pumpkin depuis Cargo.toml."
+            exit 1
+          fi
+          echo "Tag courant : $CURRENT_TAG / tag de compatibilité : $MATRIX_TAG"
+          if [ "$CURRENT_TAG" = "$MATRIX_TAG" ]; then
+            echo "required=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Tag identique à celui du job check : build de compatibilité dupliqué ignoré."
+          else
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.compat_required.outputs.required == 'true'
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip3
 
-      - uses: Swatinem/rust-cache@v2
+      - if: steps.compat_required.outputs.required == 'true'
+        uses: Swatinem/rust-cache@v2
 
       - name: Épingler pumpkin-plugin-api sur ${{ matrix.pumpkin_tag }}
+        if: steps.compat_required.outputs.required == 'true'
         run: sed -i "s|tag = \"[^\"]*\"|tag = \"${{ matrix.pumpkin_tag }}\"|" Cargo.toml
 
       - name: Build (wasm32-wasip3) contre Pumpkin ${{ matrix.pumpkin_tag }}
+        if: steps.compat_required.outputs.required == 'true'
         run: cargo build --release
 
       - name: Vérifier le binaire WASM
+        if: steps.compat_required.outputs.required == 'true'
         run: test -f target/wasm32-wasip3/release/rpumpkin.wasm
 
   labels:

@@ -15,8 +15,9 @@ jobs:
   check:
     if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -39,12 +40,13 @@ jobs:
   compat:
     if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         pumpkin_tag: ["0.3.1+26.4.1-26.70"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -64,6 +66,7 @@ jobs:
   labels:
     if: "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pull-requests: write
     steps:
@@ -109,8 +112,9 @@ jobs:
   i18n:
     if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Parité des clés i18n (en.json / fr.json)
         run: |
@@ -146,8 +150,9 @@ jobs:
   docs:
     if: "!startsWith(github.head_ref, 'release-please--')"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cohérence version README / Cargo.toml
         run: |

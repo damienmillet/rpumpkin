@@ -98,6 +98,24 @@ impl Config {
         self.features.get(feature).copied().unwrap_or(true)
     }
 
+    /// Sets a feature toggle and persists the configuration to disk.
+    pub fn set_feature(
+        &mut self,
+        data_folder: &str,
+        feature: &str,
+        enabled: bool,
+    ) -> Result<(), String> {
+        if !FEATURES.iter().any(|(id, _, _)| *id == feature) {
+            return Err(format!("Unknown feature: {feature}"));
+        }
+        self.features.insert(feature.to_string(), enabled);
+        if data_folder.is_empty() {
+            return Ok(());
+        }
+        let path = format!("{}/config.json", data_folder);
+        std::fs::write(&path, self.to_json()).map_err(|e| e.to_string())
+    }
+
     /// Serializes the current configuration to readable JSON.
     pub fn to_json(&self) -> String {
         let mut features = serde_json::Map::new();

@@ -100,6 +100,24 @@ pub fn with_config<R>(f: impl FnOnce(&config::Config) -> R) -> R {
     with_state(|s| f(&s.plugin_config))
 }
 
+/// Returns whether a feature is active at runtime.
+pub fn feature_active(feature: &str) -> bool {
+    with_config(|c| c.enabled(feature))
+}
+
+/// Returns an error if the feature is disabled, for command handlers.
+pub fn require_feature(feature: &str, sender: &CommandSender) -> Result<(), CommandError> {
+    if feature_active(feature) {
+        Ok(())
+    } else {
+        Err(CommandError::CommandFailed(i18n::msg_sender(
+            "error.feature_disabled",
+            sender,
+            &[feature],
+        )))
+    }
+}
+
 fn sheet_of(player_name: &str) -> CharacterSheet {
     with_state(|s| s.sheets.get(player_name).cloned().unwrap_or_default())
 }
@@ -192,6 +210,7 @@ impl CommandHandler for RollHandler {
         server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_RP_COMMANDS, &sender)?;
         let faces = arg_string(&args, "faces").parse::<u32>().unwrap_or(100);
         let faces = faces.clamp(2, 1000);
         let result = pseudo_random(1, faces);
@@ -235,6 +254,7 @@ impl CommandHandler for MeHandler {
         server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_RP_COMMANDS, &sender)?;
         let action = arg_string(&args, "action");
         if action.is_empty() {
             return Err(CommandError::CommandFailed(i18n::msg_sender(
@@ -258,6 +278,7 @@ impl CommandHandler for DoHandler {
         server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_RP_COMMANDS, &sender)?;
         let action = arg_string(&args, "action");
         if action.is_empty() {
             return Err(CommandError::CommandFailed(i18n::msg_sender(
@@ -281,6 +302,7 @@ impl CommandHandler for HrpHandler {
         server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_RP_COMMANDS, &sender)?;
         let message = arg_string(&args, "message");
         if message.is_empty() {
             return Err(CommandError::CommandFailed(i18n::msg_sender(
@@ -304,6 +326,7 @@ impl CommandHandler for SheetSetHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_SHEETS, &sender)?;
         let player = sender.get_name();
         let mut sheet = sheet_of(&player);
         match args.get_value("field") {
@@ -344,6 +367,7 @@ impl CommandHandler for SheetShowHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_SHEETS, &sender)?;
         let target = match args.get_value("player") {
             Arg::Simple(name) => name,
             _ => sender.get_name(),
@@ -385,6 +409,7 @@ impl CommandHandler for JobHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_JOB, &sender)?;
         let Some(player) = sender.as_player() else {
             return Err(CommandError::CommandFailed(i18n::msg_sender(
                 "error.player_only",
@@ -453,6 +478,7 @@ impl CommandHandler for RpModeHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_RP_COMMANDS, &sender)?;
         let player = sender.get_name();
         let mut sheet = sheet_of(&player);
         let enable = match args.get_value("state") {
@@ -484,6 +510,7 @@ impl CommandHandler for BookHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_BOOKS, &sender)?;
         let Some(player) = sender.as_player() else {
             return Err(CommandError::CommandFailed(i18n::msg_sender(
                 "error.player_only",
@@ -551,6 +578,7 @@ impl CommandHandler for BookListHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_BOOKS, &sender)?;
         let known = with_state(|s| books::list_ids(&s.books));
         let key = if known.is_empty() {
             "book.list_empty"
@@ -567,12 +595,35 @@ impl CommandHandler for BookListHandler {
     }
 }
 
+struct BookReloadHandler;
+
+impl CommandHandler for BookReloadHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        require_feature(config::FEATURE_BOOKS, &sender)?;
+        let data_folder = with_state(|s| s.data_folder.clone());
+        let loaded = books::load_books(&data_folder);
+        let count = loaded.len();
+        with_state(|s| s.books = loaded);
+        let count_str = count.to_string();
+        sender.send_message(i18n::msg_sender("book.reloaded", &sender, &[&count_str]));
+        Ok(count as i32)
+    }
+}
+
 // --- RP chat: formats messages from players in RP mode ---
 
 struct ChatHandler;
 
 impl EventHandler<PlayerChatEvent> for ChatHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, PlayerChatEvent>) {
+        if !feature_active(config::FEATURE_CHAT_RP) {
+            return;
+        }
         let Ok(mut data) = event.get() else { return };
         let player_name = data.player.get_name();
         let sheet = sheet_of(&player_name);
@@ -588,6 +639,122 @@ impl EventHandler<PlayerChatEvent> for ChatHandler {
         data.message = String::new();
         let _ = event.set(data);
     }
+}
+
+// --- /rpumpkin root command: runtime feature configuration ---
+
+struct RpumpkinFeatureListHandler;
+
+impl CommandHandler for RpumpkinFeatureListHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        let locale = i18n::locale_of_sender(&sender);
+        let header = i18n::tr("rpumpkin.feature.list_header", locale, &[]);
+        let mut lines = vec![header];
+        for (id, description, _) in config::FEATURES {
+            let enabled = feature_active(id);
+            let state_key = if enabled {
+                "rpumpkin.feature.enabled"
+            } else {
+                "rpumpkin.feature.disabled"
+            };
+            let state = i18n::tr(state_key, locale, &[]);
+            lines.push(i18n::tr(
+                "rpumpkin.feature.entry",
+                locale,
+                &[id, &state, description],
+            ));
+        }
+        sender.send_message(TextComponent::from_legacy_string(&lines.join("\n")));
+        Ok(config::FEATURES.len() as i32)
+    }
+}
+
+struct RpumpkinFeatureSetHandler;
+
+impl CommandHandler for RpumpkinFeatureSetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        let name = arg_string(&args, "feature");
+        let enabled = match args.get_value("state") {
+            Arg::Bool(b) => b,
+            _ => {
+                return Err(CommandError::CommandFailed(i18n::msg_sender(
+                    "usage.rpumpkin_feature_set",
+                    &sender,
+                    &[],
+                )))
+            }
+        };
+        let data_folder = with_state(|s| s.data_folder.clone());
+        let result = with_state(|s| s.plugin_config.set_feature(&data_folder, &name, enabled));
+        match result {
+            Ok(()) => {
+                let key = if enabled {
+                    "rpumpkin.feature.set_enabled"
+                } else {
+                    "rpumpkin.feature.set_disabled"
+                };
+                sender.send_message(i18n::msg_sender(key, &sender, &[&name]));
+                Ok(1)
+            }
+            Err(e) => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.feature_set_failed",
+                &sender,
+                &[&name, &e],
+            ))),
+        }
+    }
+}
+
+struct RpumpkinReloadHandler;
+
+impl CommandHandler for RpumpkinReloadHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        let data_folder = with_state(|s| s.data_folder.clone());
+        let new_config = config::Config::load(&data_folder);
+        with_state(|s| s.plugin_config = new_config);
+        sender.send_message(i18n::msg_sender("rpumpkin.reloaded", &sender, &[]));
+        Ok(1)
+    }
+}
+
+/// Builds the `/rpumpkin` root command.
+fn rpumpkin_command() -> Command {
+    Command::new(&["rpumpkin".to_string()], "Manage rpumpkin configuration")
+        .then(
+            CommandNode::literal("feature").then(
+                CommandNode::literal("list")
+                    .execute(RpumpkinFeatureListHandler)
+                    .then(
+                        CommandNode::literal("set").then(
+                            CommandNode::argument(
+                                "feature",
+                                &ArgumentType::String(StringType::SingleWord),
+                            )
+                            .then(
+                                CommandNode::argument("state", &ArgumentType::Bool)
+                                    .execute(RpumpkinFeatureSetHandler),
+                            ),
+                        ),
+                    ),
+            ),
+        )
+        .then(CommandNode::literal("reload").execute(RpumpkinReloadHandler))
+        .execute(RpumpkinFeatureListHandler)
 }
 
 // --- Plugin ---
@@ -621,34 +788,50 @@ impl Plugin for RPumpkin {
         let falling_blocks_path = format!("{}/falling_blocks.json", data_folder);
         let growth_delay_path = format!("{}/growth_delay.json", data_folder);
         let growth_delay_data_path = format!("{}/growth_delay_data.json", data_folder);
+
+        let sightline_settings = sightline::Settings::load(&sightline_path);
+        let falling_settings = falling_blocks::Settings::load(&falling_blocks_path);
+        let growth_settings = growth_delay::Settings::load(&growth_delay_path);
+        let plantings = growth_delay::load_plantings(&growth_delay_data_path);
+        growth_delay::warn_unknown_blocks(&growth_settings);
+
         with_state(|s| {
             s.data_folder = data_folder;
             s.plugin_config = plugin_config;
             s.books = loaded_books;
             s.aliases = loaded_aliases;
+            s.sightline = sightline_settings;
+            s.falling_blocks = falling_settings;
+            s.growth_delay = growth_settings;
+            s.plantings = plantings;
         });
         load_sheets();
 
-        let chat_enabled = with_config(|c| c.enabled(config::FEATURE_CHAT_RP));
-        if chat_enabled {
-            context.register_event_handler(ChatHandler, EventPriority::Normal, true);
-        }
+        // --- /rpumpkin root command (always registered) ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.rpumpkin".into(),
+            description: "Manage rpumpkin configuration (/rpumpkin)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        context
+            .register_command(rpumpkin_command(), "rpumpkin:command.rpumpkin".to_string())
+            .await;
 
-        if with_config(|c| c.enabled(config::FEATURE_SHEETS)) {
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.sheet".into(),
-                description: "Manage your RP character sheet".into(),
-                default: PermissionDefault::Allow,
-                children: vec![],
-            })?;
+        // --- Chat handler (always registered, checks config at runtime) ---
+        context.register_event_handler(ChatHandler, EventPriority::Normal, true);
 
-            let sheet_cmd = Command::new(&["sheet".to_string()], "Manage your RP character sheet")
-                .then(
-                    CommandNode::literal("set").then(
-                        CommandNode::argument(
-                            "field",
-                            &ArgumentType::String(StringType::SingleWord),
-                        )
+        // --- Sheets ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.sheet".into(),
+            description: "Manage your RP character sheet".into(),
+            default: PermissionDefault::Allow,
+            children: vec![],
+        })?;
+        let sheet_cmd = Command::new(&["sheet".to_string()], "Manage your RP character sheet")
+            .then(
+                CommandNode::literal("set").then(
+                    CommandNode::argument("field", &ArgumentType::String(StringType::SingleWord))
                         .then(
                             CommandNode::argument(
                                 "value",
@@ -656,247 +839,201 @@ impl Plugin for RPumpkin {
                             )
                             .execute(SheetSetHandler),
                         ),
-                    ),
-                )
-                .then(
-                    CommandNode::argument("player", &ArgumentType::String(StringType::SingleWord))
-                        .execute(SheetShowHandler),
-                )
-                .execute(SheetShowHandler);
-            context
-                .register_command(sheet_cmd, "rpumpkin:command.sheet".to_string())
-                .await;
-        }
-
-        if with_config(|c| c.enabled(config::FEATURE_RP_COMMANDS)) {
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.rp".into(),
-                description: "RolePlay commands (roll, me, do, hrp)".into(),
-                default: PermissionDefault::Allow,
-                children: vec![],
-            })?;
-
-            let roll = Command::new(&["roll".to_string()], "Roll a die").then(
-                CommandNode::argument("faces", &ArgumentType::Integer((Some(2), Some(1000))))
-                    .execute(RollHandler),
-            );
-            context
-                .register_command(roll, "rpumpkin:command.rp".to_string())
-                .await;
-
-            let me = Command::new(&["me".to_string()], "Describe an RP action").then(
-                CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
-                    .execute(MeHandler),
-            );
-            context
-                .register_command(me, "rpumpkin:command.rp".to_string())
-                .await;
-
-            let do_cmd = Command::new(&["do".to_string()], "Describe an RP event").then(
-                CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
-                    .execute(DoHandler),
-            );
-            context
-                .register_command(do_cmd, "rpumpkin:command.rp".to_string())
-                .await;
-
-            let hrp = Command::new(&["hrp".to_string()], "Out-of-character message").then(
-                CommandNode::argument("message", &ArgumentType::String(StringType::Greedy))
-                    .execute(HrpHandler),
-            );
-            context
-                .register_command(hrp, "rpumpkin:command.rp".to_string())
-                .await;
-
-            let rp = Command::new(&["rp".to_string()], "Toggle RP mode")
-                .then(CommandNode::argument("state", &ArgumentType::Bool).execute(RpModeHandler));
-            context
-                .register_command(rp, "rpumpkin:command.rp".to_string())
-                .await;
-        }
-
-        if with_config(|c| c.enabled(config::FEATURE_JOB)) {
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.job".into(),
-                description: "Choose your job outfit".into(),
-                default: PermissionDefault::Allow,
-                children: vec![],
-            })?;
-            let job_cmd = Command::new(
-                &["job".to_string()],
-                "Choose your job outfit (head preserved)",
-            )
-            .then(
-                CommandNode::argument("id", &ArgumentType::String(StringType::SingleWord))
-                    .execute(JobHandler),
-            );
-            context
-                .register_command(job_cmd, "rpumpkin:command.job".to_string())
-                .await;
-        }
-
-        if with_config(|c| c.enabled(config::FEATURE_BOOKS)) {
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.book".into(),
-                description: "Receive a server-configurable book".into(),
-                default: PermissionDefault::Allow,
-                children: vec![],
-            })?;
-            let book_cmd = Command::new(&["book".to_string()], "Receive a server book")
-                .then(
-                    CommandNode::argument("id", &ArgumentType::String(StringType::SingleWord))
-                        .execute(BookHandler),
-                )
-                .execute(BookListHandler);
-            context
-                .register_command(book_cmd, "rpumpkin:command.book".to_string())
-                .await;
-        }
-
-        if with_config(|c| c.enabled(config::FEATURE_SIGHTLINE)) {
-            let sightline_settings = sightline::Settings::load(&sightline_path);
-            with_state(|s| s.sightline = sightline_settings);
-
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.sightline".into(),
-                description: "Manage nametag visibility (/sightline)".into(),
-                default: PermissionDefault::Op(PermissionLevel::Four),
-                children: vec![],
-            })?;
-            context.register_event_handler(sightline::TickHandler, EventPriority::Normal, true);
-            context.register_event_handler(sightline::LeaveHandler, EventPriority::Normal, true);
-
-            let sightline_cmd = Command::new(
-                &["sightline".to_string()],
-                "Manage nametag visibility (line of sight)",
-            )
-            .then(
-                CommandNode::literal("toggle").then(
-                    CommandNode::argument("players", &ArgumentType::Players)
-                        .execute(sightline::ToggleHandler),
                 ),
             )
-            .then(sightline::list_command("exclude"))
-            .then(sightline::list_command("include"))
-            .then(CommandNode::literal("reload").execute(sightline::ReloadHandler));
-            context
-                .register_command(sightline_cmd, "rpumpkin:command.sightline".to_string())
-                .await;
-        }
+            .then(
+                CommandNode::argument("player", &ArgumentType::String(StringType::SingleWord))
+                    .execute(SheetShowHandler),
+            )
+            .execute(SheetShowHandler);
+        context
+            .register_command(sheet_cmd, "rpumpkin:command.sheet".to_string())
+            .await;
 
-        if with_config(|c| c.enabled(config::FEATURE_ALIASES)) {
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.alias".into(),
-                description: "Use command aliases".into(),
-                default: PermissionDefault::Allow,
-                children: vec![],
-            })?;
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.alias.admin".into(),
-                description: "Manage command aliases (/alias)".into(),
-                default: PermissionDefault::Op(PermissionLevel::Four),
-                children: vec![],
-            })?;
+        // --- RP commands ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.rp".into(),
+            description: "RolePlay commands (roll, me, do, hrp)".into(),
+            default: PermissionDefault::Allow,
+            children: vec![],
+        })?;
+        let roll = Command::new(&["roll".to_string()], "Roll a die").then(
+            CommandNode::argument("faces", &ArgumentType::Integer((Some(2), Some(1000))))
+                .execute(RollHandler),
+        );
+        context
+            .register_command(roll, "rpumpkin:command.rp".to_string())
+            .await;
+        let me = Command::new(&["me".to_string()], "Describe an RP action").then(
+            CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
+                .execute(MeHandler),
+        );
+        context
+            .register_command(me, "rpumpkin:command.rp".to_string())
+            .await;
+        let do_cmd = Command::new(&["do".to_string()], "Describe an RP event").then(
+            CommandNode::argument("action", &ArgumentType::String(StringType::Greedy))
+                .execute(DoHandler),
+        );
+        context
+            .register_command(do_cmd, "rpumpkin:command.rp".to_string())
+            .await;
+        let hrp = Command::new(&["hrp".to_string()], "Out-of-character message").then(
+            CommandNode::argument("message", &ArgumentType::String(StringType::Greedy))
+                .execute(HrpHandler),
+        );
+        context
+            .register_command(hrp, "rpumpkin:command.rp".to_string())
+            .await;
+        let rp = Command::new(&["rp".to_string()], "Toggle RP mode")
+            .then(CommandNode::argument("state", &ArgumentType::Bool).execute(RpModeHandler));
+        context
+            .register_command(rp, "rpumpkin:command.rp".to_string())
+            .await;
 
-            let alias_list = with_state(|s| s.aliases.clone());
-            for (name, target) in &alias_list {
-                context
-                    .register_command(
-                        aliases::alias_command(name, target),
-                        "rpumpkin:command.alias".to_string(),
-                    )
-                    .await;
-            }
+        // --- Job ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.job".into(),
+            description: "Choose your job outfit".into(),
+            default: PermissionDefault::Allow,
+            children: vec![],
+        })?;
+        let job_cmd = Command::new(
+            &["job".to_string()],
+            "Choose your job outfit (head preserved)",
+        )
+        .then(
+            CommandNode::argument("id", &ArgumentType::String(StringType::SingleWord))
+                .execute(JobHandler),
+        );
+        context
+            .register_command(job_cmd, "rpumpkin:command.job".to_string())
+            .await;
+
+        // --- Books ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.book".into(),
+            description: "Receive a server-configurable book".into(),
+            default: PermissionDefault::Allow,
+            children: vec![],
+        })?;
+        let book_cmd = Command::new(&["book".to_string()], "Receive a server book")
+            .then(
+                CommandNode::argument("id", &ArgumentType::String(StringType::SingleWord))
+                    .execute(BookHandler),
+            )
+            .then(CommandNode::literal("reload").execute(BookReloadHandler))
+            .execute(BookListHandler);
+        context
+            .register_command(book_cmd, "rpumpkin:command.book".to_string())
+            .await;
+
+        // --- Sightline ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.sightline".into(),
+            description: "Manage nametag visibility (/sightline)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        context.register_event_handler(sightline::TickHandler, EventPriority::Normal, true);
+        context.register_event_handler(sightline::LeaveHandler, EventPriority::Normal, true);
+        let sightline_cmd = Command::new(
+            &["sightline".to_string()],
+            "Manage nametag visibility (line of sight)",
+        )
+        .then(
+            CommandNode::literal("toggle").then(
+                CommandNode::argument("players", &ArgumentType::Players)
+                    .execute(sightline::ToggleHandler),
+            ),
+        )
+        .then(sightline::list_command("exclude"))
+        .then(sightline::list_command("include"))
+        .then(sightline::set_command())
+        .then(CommandNode::literal("get").execute(sightline::GetHandler))
+        .then(CommandNode::literal("reload").execute(sightline::ReloadHandler));
+        context
+            .register_command(sightline_cmd, "rpumpkin:command.sightline".to_string())
+            .await;
+
+        // --- Aliases ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.alias".into(),
+            description: "Use command aliases".into(),
+            default: PermissionDefault::Allow,
+            children: vec![],
+        })?;
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.alias.admin".into(),
+            description: "Manage command aliases (/alias)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        let alias_list = with_state(|s| s.aliases.clone());
+        for (name, target) in &alias_list {
             context
                 .register_command(
-                    aliases::admin_command(),
-                    "rpumpkin:command.alias.admin".to_string(),
+                    aliases::alias_command(name, target),
+                    "rpumpkin:command.alias".to_string(),
                 )
                 .await;
         }
+        context
+            .register_command(
+                aliases::admin_command(),
+                "rpumpkin:command.alias.admin".to_string(),
+            )
+            .await;
 
-        if with_config(|c| c.enabled(config::FEATURE_FALLING_BLOCKS)) {
-            let falling_settings = falling_blocks::Settings::load(&falling_blocks_path);
-            with_state(|s| s.falling_blocks = falling_settings);
+        // --- Falling blocks ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.fallingblocks".into(),
+            description: "Manage experimental falling block physics (/fallingblocks)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        context.register_event_handler(falling_blocks::PlaceHandler, EventPriority::Normal, true);
+        context.register_event_handler(falling_blocks::PhysicsHandler, EventPriority::Normal, true);
+        context.register_event_handler(falling_blocks::TickHandler, EventPriority::Normal, true);
+        context
+            .register_command(
+                falling_blocks::admin_command(),
+                "rpumpkin:command.fallingblocks".to_string(),
+            )
+            .await;
 
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.fallingblocks".into(),
-                description: "Manage experimental falling block physics (/fallingblocks)".into(),
-                default: PermissionDefault::Op(PermissionLevel::Four),
-                children: vec![],
-            })?;
-            context.register_event_handler(
-                falling_blocks::PlaceHandler,
-                EventPriority::Normal,
-                true,
-            );
-            context.register_event_handler(
-                falling_blocks::PhysicsHandler,
-                EventPriority::Normal,
-                true,
-            );
-            context.register_event_handler(
-                falling_blocks::TickHandler,
-                EventPriority::Normal,
-                true,
-            );
-            context
-                .register_command(
-                    falling_blocks::admin_command(),
-                    "rpumpkin:command.fallingblocks".to_string(),
-                )
-                .await;
-        }
-
-        if with_config(|c| c.enabled(config::FEATURE_GROWTH_DELAY)) {
-            let growth_settings = growth_delay::Settings::load(&growth_delay_path);
-            let plantings = growth_delay::load_plantings(&growth_delay_data_path);
-            growth_delay::warn_unknown_blocks(&growth_settings);
-            with_state(|s| {
-                s.growth_delay = growth_settings;
-                s.plantings = plantings;
-            });
-
-            context.register_permission(&Permission {
-                node: "rpumpkin:command.growthdelay".into(),
-                description: "Manage plant growth delays (/growthdelay)".into(),
-                default: PermissionDefault::Op(PermissionLevel::Four),
-                children: vec![],
-            })?;
-            context.register_event_handler(growth_delay::PlaceHandler, EventPriority::Normal, true);
-            context.register_event_handler(growth_delay::BreakHandler, EventPriority::Normal, true);
-            context.register_event_handler(growth_delay::GrowHandler, EventPriority::Normal, true);
-            context.register_event_handler(
-                growth_delay::FertilizeHandler,
-                EventPriority::Normal,
-                true,
-            );
-            context.register_event_handler(
-                growth_delay::StructureGrowHandler,
-                EventPriority::Normal,
-                true,
-            );
-            context
-                .register_command(
-                    growth_delay::admin_command(),
-                    "rpumpkin:command.growthdelay".to_string(),
-                )
-                .await;
-        }
+        // --- Growth delay ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.growthdelay".into(),
+            description: "Manage plant growth delays (/growthdelay)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        context.register_event_handler(growth_delay::PlaceHandler, EventPriority::Normal, true);
+        context.register_event_handler(growth_delay::BreakHandler, EventPriority::Normal, true);
+        context.register_event_handler(growth_delay::GrowHandler, EventPriority::Normal, true);
+        context.register_event_handler(growth_delay::FertilizeHandler, EventPriority::Normal, true);
+        context.register_event_handler(
+            growth_delay::StructureGrowHandler,
+            EventPriority::Normal,
+            true,
+        );
+        context
+            .register_command(
+                growth_delay::admin_command(),
+                "rpumpkin:command.growthdelay".to_string(),
+            )
+            .await;
 
         Ok(())
     }
 
     async fn on_unload(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         save_sheets()?;
-        if with_config(|c| c.enabled(config::FEATURE_GROWTH_DELAY)) {
-            growth_delay::save_current_plantings()?;
-        }
-        if with_config(|c| c.enabled(config::FEATURE_SIGHTLINE)) {
-            for player in context.get_server().get_all_players() {
-                if let Some(java) = player.as_java() {
-                    java.reset_scoreboard();
-                }
+        growth_delay::save_current_plantings()?;
+        for player in context.get_server().get_all_players() {
+            if let Some(java) = player.as_java() {
+                java.reset_scoreboard();
             }
         }
         Ok(())

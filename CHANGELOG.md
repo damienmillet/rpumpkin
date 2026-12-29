@@ -5,6 +5,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.4.0](https://github.com/damienmillet/rpumpkin/compare/v0.3.2...v0.4.0) (2026-12-29)
+
+
+### Features
+
+* add configurable plant growth delay (growth_delay) ([#91](https://github.com/damienmillet/rpumpkin/issues/91)) ([063c63e](https://github.com/damienmillet/rpumpkin/commit/063c63ef13aeaf161ad4db52fff7ad1c37045f5e))
+
 ## [0.3.2](https://github.com/damienmillet/rpumpkin/compare/v0.3.1...v0.3.2) (2026-12-29)
 
 

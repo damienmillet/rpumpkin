@@ -16,6 +16,7 @@ pub const FEATURE_SIGHTLINE: &str = "sightline";
 pub const FEATURE_ALIASES: &str = "alias";
 pub const FEATURE_FALLING_BLOCKS: &str = "falling_blocks";
 pub const FEATURE_GROWTH_DELAY: &str = "growth_delay";
+pub const FEATURE_AUTOPLANT: &str = "autoplant";
 pub const FEATURE_WAKEUP: &str = "wakeup";
 
 /// Default values: (id, description, enabled).
@@ -55,6 +56,11 @@ pub const FEATURES: &[(&str, &str, bool)] = &[
     (
         FEATURE_GROWTH_DELAY,
         "Realistic plant growth delays (/growthdelay, disabled by default)",
+        false,
+    ),
+    (
+        FEATURE_AUTOPLANT,
+        "Automatic planting of dropped seeds (/autoplant, disabled by default)",
         false,
     ),
     (
@@ -102,6 +108,24 @@ impl Config {
     /// Returns whether a feature is enabled.
     pub fn enabled(&self, feature: &str) -> bool {
         self.features.get(feature).copied().unwrap_or(true)
+    }
+
+    /// Sets a feature toggle and persists the configuration to disk.
+    pub fn set_feature(
+        &mut self,
+        data_folder: &str,
+        feature: &str,
+        enabled: bool,
+    ) -> Result<(), String> {
+        if !FEATURES.iter().any(|(id, _, _)| *id == feature) {
+            return Err(format!("Unknown feature: {feature}"));
+        }
+        self.features.insert(feature.to_string(), enabled);
+        if data_folder.is_empty() {
+            return Ok(());
+        }
+        let path = format!("{}/config.json", data_folder);
+        std::fs::write(&path, self.to_json()).map_err(|e| e.to_string())
     }
 
     /// Serializes the current configuration to readable JSON.

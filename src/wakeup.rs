@@ -28,6 +28,13 @@
 //!
 //! Settings are persisted in `<data_folder>/wakeup.json`, last wake-up days
 //! in `<data_folder>/wakeup_data.json`.
+//!
+//! Like every feature since the runtime-configuration rework, handlers are
+//! registered unconditionally at startup and check the `config.json` toggle
+//! at runtime (`crate::feature_active`), so configuration changes take effect
+//! without a restart. The leave handler and the scheduled end task are
+//! intentionally **not** gated: they are cleanups and must always restore
+//! walk speed / Slowness, even if the feature was toggled off mid-effect.
 
 use std::collections::HashMap;
 
@@ -45,6 +52,7 @@ use pumpkin_plugin_api::host::uuid;
 use pumpkin_plugin_api::scheduler::{cancel_task, schedule_delayed_task};
 use pumpkin_plugin_api::{Player, Server};
 
+use crate::config;
 use crate::i18n;
 
 /// Ticks per second (Minecraft runs at 20 ticks/s).
@@ -306,6 +314,9 @@ pub struct JoinHandler;
 
 impl EventHandler<PlayerJoinEvent> for JoinHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, PlayerJoinEvent>) {
+        if !crate::feature_active(config::FEATURE_WAKEUP) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         apply_wakeup(&data.player).await;
     }
@@ -316,6 +327,9 @@ pub struct SprintHandler;
 
 impl EventHandler<PlayerToggleSprintEvent> for SprintHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, PlayerToggleSprintEvent>) {
+        if !crate::feature_active(config::FEATURE_WAKEUP) {
+            return;
+        }
         let Ok(mut data) = event.get() else { return };
         if !data.is_sprinting {
             return;
@@ -367,6 +381,7 @@ impl CommandHandler for ReloadHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_WAKEUP, &sender)?;
         let path = settings_path();
         let loaded = Settings::load(&path);
         let enabled = loaded.enabled;

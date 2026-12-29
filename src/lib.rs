@@ -5,11 +5,13 @@
 //! with player head preservation (/job), nametags visible only
 //! with line of sight (/sightline), configurable command
 //! aliases (/alias, aliases.json), experimental falling
-//! block physics (/fallingblocks, disabled by default) and
+//! block physics (/fallingblocks, disabled by default),
 //! configurable plant growth delays (/growthdelay, disabled by
-//! default).
+//! default) and automatic planting of dropped seeds
+//! (/autoplant, disabled by default).
 
 pub mod aliases;
+pub mod autoplant;
 pub mod books;
 pub mod config;
 pub mod falling_blocks;
@@ -64,6 +66,8 @@ struct State {
     falling_blocks: falling_blocks::Settings,
     /// Settings for the "growth_delay" feature (`growth_delay.json`).
     growth_delay: growth_delay::Settings,
+    /// Settings for the "autoplant" feature (`autoplant.json`).
+    autoplant: autoplant::Settings,
     /// Tracked plantings keyed by (world name, x, y, z).
     plantings: HashMap<growth_delay::PlantingKey, growth_delay::Planting>,
     /// Queue of positions pending falling-block conversion.
@@ -87,6 +91,7 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
             aliases: std::collections::BTreeMap::new(),
             falling_blocks: falling_blocks::Settings::default(),
             growth_delay: growth_delay::Settings::default(),
+            autoplant: autoplant::Settings::default(),
             plantings: HashMap::new(),
             falling_queue: std::collections::VecDeque::new(),
             falling_queued: std::collections::HashSet::new(),
@@ -788,12 +793,14 @@ impl Plugin for RPumpkin {
         let falling_blocks_path = format!("{}/falling_blocks.json", data_folder);
         let growth_delay_path = format!("{}/growth_delay.json", data_folder);
         let growth_delay_data_path = format!("{}/growth_delay_data.json", data_folder);
+        let autoplant_path = format!("{}/autoplant.json", data_folder);
 
         let sightline_settings = sightline::Settings::load(&sightline_path);
         let falling_settings = falling_blocks::Settings::load(&falling_blocks_path);
         let growth_settings = growth_delay::Settings::load(&growth_delay_path);
         let plantings = growth_delay::load_plantings(&growth_delay_data_path);
         growth_delay::warn_unknown_blocks(&growth_settings);
+        let autoplant_settings = autoplant::Settings::load(&autoplant_path);
 
         with_state(|s| {
             s.data_folder = data_folder;
@@ -804,6 +811,7 @@ impl Plugin for RPumpkin {
             s.falling_blocks = falling_settings;
             s.growth_delay = growth_settings;
             s.plantings = plantings;
+            s.autoplant = autoplant_settings;
         });
         load_sheets();
 
@@ -1022,6 +1030,21 @@ impl Plugin for RPumpkin {
             .register_command(
                 growth_delay::admin_command(),
                 "rpumpkin:command.growthdelay".to_string(),
+            )
+            .await;
+
+        // --- Autoplant ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.autoplant".into(),
+            description: "Manage automatic planting of dropped seeds (/autoplant)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        context.register_event_handler(autoplant::TickHandler, EventPriority::Normal, true);
+        context
+            .register_command(
+                autoplant::admin_command(),
+                "rpumpkin:command.autoplant".to_string(),
             )
             .await;
 

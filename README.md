@@ -10,7 +10,7 @@
 
 **RPumpkin** is a unified solution to add Minecraft RolePlay features to a [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) server.
 
-It is a Pumpkin plugin (WebAssembly, written in Rust) that bundles the essential RolePlay building blocks: persistent character sheets, formatted RP chat, RolePlay action commands, and configurable plant growth delays.
+It is a Pumpkin plugin (WebAssembly, written in Rust) that bundles the essential RolePlay building blocks: persistent character sheets, formatted RP chat, RolePlay action commands, configurable plant growth delays, and automatic planting of dropped seeds.
 
 ## Features
 
@@ -128,7 +128,7 @@ Linux-style command aliases, stored in a server-side config file: `plugins/data/
 
 Each key becomes an in-game command `/<key>`. Any arguments typed after the alias are appended to the target command: `/home extra` runs `tp @s 0 64 0 extra`. The target runs through the server command dispatcher **as the original sender**, so the target command's own permissions still apply (no privilege escalation). Recursive aliases are capped at 16 levels.
 
-Alias commands are registered when the plugin loads, so a **new name** added to the file becomes usable after a server restart; the target of an **existing** alias is looked up on every execution, so editing it (or `/alias reload`) takes effect immediately. Names are lowercased and cannot contain spaces, a leading `/`, or collide with the plugin's own commands (`sheet`, `roll`, `me`, `do`, `hrp`, `rp`, `job`, `book`, `sightline`, `alias`, `fallingblocks`, `growthdelay`, `rpumpkin`).
+Alias commands are registered when the plugin loads, so a **new name** added to the file becomes usable after a server restart; the target of an **existing** alias is looked up on every execution, so editing it (or `/alias reload`) takes effect immediately. Names are lowercased and cannot contain spaces, a leading `/`, or collide with the plugin's own commands (`sheet`, `roll`, `me`, `do`, `hrp`, `rp`, `job`, `book`, `sightline`, `alias`, `fallingblocks`, `growthdelay`, `autoplant`, `rpumpkin`).
 
 Admin commands (permission `rpumpkin:command.alias.admin`, operators by default):
 - `/alias` or `/alias list` — list aliases and their targets
@@ -245,6 +245,50 @@ Admin commands (permission `rpumpkin:command.growthdelay`, operators by default)
 - `/growthdelay rule set bonemeal <rule_id> <true|false>` — change a rule's bone meal behavior (persisted)
 - `/growthdelay reload` — reload `growth_delay.json` from disk
 
+### Automatic planting of dropped seeds (`autoplant`)
+
+**Status: disabled by default.** A dropped seed item (sapling, crop seed...) that lies on a compatible soil for `delay-ticks` (default 6000 ticks = 5 minutes, the vanilla item despawn delay) **plants itself instead of despawning**: one item is consumed and the plant block appears. Crop seeds (wheat, carrot, potato...) only plant on **farmland**, tree saplings on dirt/grass-like blocks, cactus on sand, and so on — each seed rule declares its accepted `soils`.
+
+Two gates must be open for the feature to activate:
+1. `"autoplant": true` in `config.json` (feature toggle, default `false`),
+2. `"enabled": true` in `plugins/data/rpumpkin/autoplant.json` (default `false`).
+
+```json
+{
+  "enabled": true,
+  "delay-ticks": 6000,
+  "check-interval-ticks": 20,
+  "seeds": {
+    "minecraft:wheat_seeds": { "block": "minecraft:wheat", "soils": ["minecraft:farmland"] },
+    "minecraft:oak_sapling": { "block": "minecraft:oak_sapling", "soils": ["minecraft:grass_block", "minecraft:dirt"] }
+  }
+}
+```
+
+Fields:
+- `enabled` — master switch for the feature file (default `false`)
+- `delay-ticks` — item age (in ticks) at which it plants itself; must stay `<= 6000` (the vanilla despawn happens at 6000 ticks, so a longer delay can never trigger). Default `6000` (5 min).
+- `check-interval-ticks` — interval between scan passes (default `20` = 1 s)
+- `seeds` — map of item ID -> `{ "block": <planted block>, "soils": [<accepted soil blocks>] }`; the default file ships saplings (all tree types), crop seeds (farmland only), nether wart, cactus, bamboo, sugar cane and sweet berries; extensible by hand or via commands, no recompile
+
+**Behaviour:** every `check-interval-ticks`, all loaded worlds are scanned for dropped item entities. An item is eligible when its age reaches `delay-ticks - check-interval-ticks` — planting happens in the window just **before** the vanilla despawn, so the item never vanishes before it had its chance to plant (scans are periodic with the same period as the window length, so every eligible item is seen at least once inside its window). The item must rest on the ground, on a listed soil, with a replaceable block (air...) at the planting position. On success the plant block is set (default block state, e.g. crop age 0) and **one** item is consumed: a stack is decremented (the remainder keeps its vanilla despawn timer), a single item entity is removed.
+
+**Known limits:**
+- Extra vanilla placement rules are **not** checked (sugar cane needs adjacent water, cocoa grows on the side of a jungle log, kelp is underwater, mushrooms need low light...): only the soil list is enforced.
+- Planting uses `set_block_by_name` and does not fire `BlockPlaceEvent`: auto-planted plants are invisible to the `growth_delay` tracking.
+- Items in unloaded chunks do not age (vanilla behavior) and are only seen once their chunk is loaded.
+
+Admin commands (permission `rpumpkin:command.autoplant`, operators by default):
+- `/autoplant` or `/autoplant get` — display current settings
+- `/autoplant set enabled <true|false>` — toggle the feature (persisted)
+- `/autoplant set delay <delay>` — set the planting delay, readable duration (`"5min"`, `"30s"`...; 1 tick to 5 min max, persisted)
+- `/autoplant set interval <ticks>` — set the scan interval (persisted)
+- `/autoplant seed list` — list all seed rules
+- `/autoplant seed add <item> <block> <soil>` — add a seed rule with one soil (persisted)
+- `/autoplant seed remove <item>` — remove a seed rule (persisted)
+- `/autoplant seed soil add|remove <item> <soil>` — manage the soils of a seed rule (persisted)
+- `/autoplant reload` — reload `autoplant.json` from disk
+
 ## Feature configuration
 
 Each plugin feature (not the plugin itself) can be enabled or disabled via `plugins/data/rpumpkin/config.json`, automatically created with default values on first startup:
@@ -260,7 +304,8 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
     "sightline": true,
     "alias": true,
     "falling_blocks": false,
-    "growth_delay": false
+    "growth_delay": false,
+    "autoplant": false
   }
 }
 ```
@@ -276,6 +321,7 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
 | `alias` | Configurable command aliases (`aliases.json`, `/alias`) |
 | `falling_blocks` | Experimental falling block physics (`falling_blocks.json`, `/fallingblocks`) — **disabled by default** |
 | `growth_delay` | Realistic plant growth delays (`growth_delay.json`, `/growthdelay`) — **disabled by default** |
+| `autoplant` | Automatic planting of dropped seeds (`autoplant.json`, `/autoplant`) — **disabled by default** |
 
 **All commands and event handlers are registered at startup regardless of configuration.** Each handler checks the feature toggle at runtime: a disabled feature's commands respond with an error message and its event handlers are no-ops. This means **configuration changes take effect immediately, without a server restart**.
 
@@ -312,6 +358,7 @@ Translation keys are namespaced as `rpumpkin:<category>.<name>` (e.g. `rpumpkin:
 | `rpumpkin:command.alias.admin` | Manage command aliases (`/alias`) | Operators |
 | `rpumpkin:command.fallingblocks` | Manage falling block physics (`/fallingblocks`) | Operators |
 | `rpumpkin:command.growthdelay` | Manage plant growth delays (`/growthdelay`) | Operators |
+| `rpumpkin:command.autoplant` | Manage automatic seed planting (`/autoplant`) | Operators |
 
 The plugin also requests permissions to access its data folder (`fs.read.data`, `fs.write.data`).
 
@@ -436,6 +483,7 @@ Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` fo
 └── src/
     ├── lib.rs                  # plugin entry point, commands & event handlers
     ├── aliases.rs              # command aliases module (aliases.json, /alias)
+    ├── autoplant.rs            # automatic planting of dropped seeds (autoplant.json, /autoplant)
     ├── books.rs                # configurable books module (written_book_content encoding)
     ├── config.rs               # feature configuration module (config.json)
     ├── falling_blocks.rs       # experimental falling block physics (falling_blocks.json, /fallingblocks)

@@ -5,6 +5,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.3.2](https://github.com/damienmillet/rpumpkin/compare/v0.3.1...v0.3.2) (2026-12-29)
+
+
+### CI
+
+* upload market media only when market/ changed since previous tag ([#88](https://github.com/damienmillet/rpumpkin/issues/88)) ([982a705](https://github.com/damienmillet/rpumpkin/commit/982a7059de5386cf5a3c39497771280176551100))
+
 ## [0.3.1](https://github.com/damienmillet/rpumpkin/compare/v0.3.0...v0.3.1) (2026-12-29)
 
 

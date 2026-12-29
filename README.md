@@ -53,6 +53,7 @@ When RP mode is enabled, the player's chat messages are automatically formatted 
 ### Configurable books
 - `/book` — list available books
 - `/book <id>` — receive the book in your inventory (first free slot)
+- `/book reload` — reload all books from `plugins/data/rpumpkin/books/` (no restart needed)
 
 Content is defined server-side, with no recompilation needed: each JSON file placed in `plugins/data/rpumpkin/books/` becomes a usable in-game book. Example `plugins/data/rpumpkin/books/rules.json`:
 
@@ -73,7 +74,7 @@ Fields:
 - `author` (default: `Server`) — author shown in the book
 - `pages` — list of strings (or a single string for a single page); legacy color codes supported (`&e`, `&l`, `&o`...), `\n` for a line break. A Minecraft book is limited to 100 pages / 255 characters per page in game.
 
-Books are loaded when the plugin starts. The book `id` is the file name without extension.
+Books are loaded when the plugin starts and can be reloaded at any time with `/book reload`. The book `id` is the file name without extension.
 
 ### Nametag line of sight (`sightline`)
 
@@ -85,7 +86,13 @@ Nametags are only visible when the line of sight between the two players' eyes i
   - `/sightline toggle <players...>` — enable/disable nametag filtering for players (persisted)
   - `/sightline exclude add|remove|list <block>` — blocks that never hide nametags (highest priority)
   - `/sightline include add|remove|list <block>` — blocks that always hide nametags, even transparent ones
-  - `/sightline reload` — reload the configuration
+  - `/sightline set check-interval-ticks <ticks>` — set check interval (1–1200, persisted)
+  - `/sightline set max-distance <blocks>` — set max visibility distance (persisted)
+  - `/sightline set hide-when-sneaking <true|false>` — toggle sneak hiding (persisted)
+  - `/sightline set fov-cone-degrees <degrees>` — set FOV cone half-angle, 0–180 (persisted)
+  - `/sightline set exact-raycast <true|false>` — toggle exact vs coarse raycast (persisted)
+  - `/sightline get` — display current settings
+  - `/sightline reload` — reload the configuration from disk
 
 Settings are persisted in `plugins/data/rpumpkin/sightline.json` (created with defaults on first startup):
 
@@ -121,7 +128,7 @@ Linux-style command aliases, stored in a server-side config file: `plugins/data/
 
 Each key becomes an in-game command `/<key>`. Any arguments typed after the alias are appended to the target command: `/home extra` runs `tp @s 0 64 0 extra`. The target runs through the server command dispatcher **as the original sender**, so the target command's own permissions still apply (no privilege escalation). Recursive aliases are capped at 16 levels.
 
-Alias commands are registered when the plugin loads, so a **new name** added to the file becomes usable after a server restart; the target of an **existing** alias is looked up on every execution, so editing it (or `/alias reload`) takes effect immediately. Names are lowercased and cannot contain spaces, a leading `/`, or collide with the plugin's own commands (`sheet`, `roll`, `me`, `do`, `hrp`, `rp`, `job`, `book`, `sightline`, `alias`).
+Alias commands are registered when the plugin loads, so a **new name** added to the file becomes usable after a server restart; the target of an **existing** alias is looked up on every execution, so editing it (or `/alias reload`) takes effect immediately. Names are lowercased and cannot contain spaces, a leading `/`, or collide with the plugin's own commands (`sheet`, `roll`, `me`, `do`, `hrp`, `rp`, `job`, `book`, `sightline`, `alias`, `fallingblocks`, `growthdelay`, `rpumpkin`).
 
 Admin commands (permission `rpumpkin:command.alias.admin`, operators by default):
 - `/alias` or `/alias list` — list aliases and their targets
@@ -176,7 +183,18 @@ This enables **overhangs** without bridling creativity: place a beam of upside-d
 - Command feedback may reach the console and operators.
 - Validate on a disposable world: landing block identity, chain/queue limits, rollback scenarios, custom dimensions, chunk unloads, and restarts during a fall.
 
-Admin command (permission `rpumpkin:command.fallingblocks`, operators by default):
+Admin commands (permission `rpumpkin:command.fallingblocks`, operators by default):
+- `/fallingblocks` or `/fallingblocks get` — display current settings
+- `/fallingblocks set enabled <true|false>` — toggle the feature (persisted)
+- `/fallingblocks set support-range <0-16>` — set default support projection range (persisted)
+- `/fallingblocks set max-queue-size <1-4096>` — set max queue size (persisted)
+- `/fallingblocks set max-chain-depth <1-256>` — set max cascade depth (persisted)
+- `/fallingblocks set check-interval-ticks <1-200>` — set processing interval (persisted)
+- `/fallingblocks block add|remove <block>` — add/remove a falling block (persisted)
+- `/fallingblocks block list` — list configured falling blocks
+- `/fallingblocks support add <block> [range]` — add a support block with optional range (persisted)
+- `/fallingblocks support remove <block>` — remove a support block (persisted)
+- `/fallingblocks support list` — list support blocks and their ranges
 - `/fallingblocks reload` — reload `falling_blocks.json` from disk
 
 ### Realistic plant growth delays (`growth_delay`)
@@ -215,7 +233,16 @@ Fields:
 - Random-tick growth of sugar cane, cactus, bamboo, kelp, cocoa, vines, nether wart, sweet berry bushes and melon/pumpkin stems emits no event in this Pumpkin version: only their bone meal growth can be delayed. Listed blocks without a known random-tick event log a warning at load/reload. Covering their random ticks requires an upstream Pumpkin-MC/Pumpkin PR.
 - The sapling stage 0 -> 1 transition does not fire `StructureGrowEvent` (cosmetic only).
 
-Admin command (permission `rpumpkin:command.growthdelay`, operators by default):
+Admin commands (permission `rpumpkin:command.growthdelay`, operators by default):
+- `/growthdelay` or `/growthdelay get` — display current settings and rules
+- `/growthdelay set enabled <true|false>` — toggle the feature (persisted)
+- `/growthdelay set untracked <allow|block>` — set behavior for unlisted blocks (persisted)
+- `/growthdelay rule list` — list all rules
+- `/growthdelay rule add <id> <delay> [bone_meal]` — add a rule (persisted)
+- `/growthdelay rule remove <id>` — remove a rule (persisted)
+- `/growthdelay rule block add|remove <rule_id> <block>` — manage blocks in a rule (persisted)
+- `/growthdelay rule set delay <rule_id> <delay>` — change a rule's delay (persisted)
+- `/growthdelay rule set bonemeal <rule_id> <true|false>` — change a rule's bone meal behavior (persisted)
 - `/growthdelay reload` — reload `growth_delay.json` from disk
 
 ## Feature configuration
@@ -250,7 +277,15 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
 | `falling_blocks` | Experimental falling block physics (`falling_blocks.json`, `/fallingblocks`) — **disabled by default** |
 | `growth_delay` | Realistic plant growth delays (`growth_delay.json`, `/growthdelay`) — **disabled by default** |
 
-A disabled feature registers neither its commands, nor its permissions, nor its handlers — it is completely absent from the server until re-enabled (persisted data such as `sheets.json` is kept). The configuration is read when the plugin starts.
+**All commands and event handlers are registered at startup regardless of configuration.** Each handler checks the feature toggle at runtime: a disabled feature's commands respond with an error message and its event handlers are no-ops. This means **configuration changes take effect immediately, without a server restart**.
+
+### `/rpumpkin` — runtime feature management
+
+Admin command (permission `rpumpkin:command.rpumpkin`, operators by default):
+
+- `/rpumpkin` or `/rpumpkin feature list` — list all features with their current state
+- `/rpumpkin feature set <feature> <true|false>` — enable/disable a feature (persisted to `config.json`, effective immediately)
+- `/rpumpkin reload` — reload `config.json` from disk
 
 ## Internationalization (i18n)
 
@@ -267,6 +302,7 @@ Translation keys are namespaced as `rpumpkin:<category>.<name>` (e.g. `rpumpkin:
 
 | Node | Description | Default |
 |------|-------------|---------|
+| `rpumpkin:command.rpumpkin` | Manage rpumpkin configuration (`/rpumpkin`) | Operators |
 | `rpumpkin:command.sheet` | Manage your character sheet | Allowed |
 | `rpumpkin:command.rp` | RolePlay commands (roll, me, do, hrp, rp) | Allowed |
 | `rpumpkin:command.job` | Choose your job outfit | Allowed |

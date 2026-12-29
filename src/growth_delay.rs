@@ -63,6 +63,7 @@ use pumpkin_plugin_api::events::{
 use pumpkin_plugin_api::logging::{log, LogLevel};
 use pumpkin_plugin_api::Server;
 
+use crate::config;
 use crate::i18n;
 use crate::sightline::normalize_block;
 
@@ -624,6 +625,9 @@ pub struct PlaceHandler;
 
 impl EventHandler<BlockPlaceEvent> for PlaceHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, BlockPlaceEvent>) {
+        if !crate::feature_active(config::FEATURE_GROWTH_DELAY) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         if data.cancelled {
             return;
@@ -646,6 +650,9 @@ pub struct BreakHandler;
 
 impl EventHandler<BlockBreakEvent> for BreakHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, BlockBreakEvent>) {
+        if !crate::feature_active(config::FEATURE_GROWTH_DELAY) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         if data.cancelled {
             return;
@@ -663,6 +670,9 @@ pub struct GrowHandler;
 
 impl EventHandler<BlockGrowEvent> for GrowHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, BlockGrowEvent>) {
+        if !crate::feature_active(config::FEATURE_GROWTH_DELAY) {
+            return;
+        }
         let Ok(mut data) = event.get() else { return };
         if data.cancelled {
             return;
@@ -702,6 +712,9 @@ pub struct FertilizeHandler;
 
 impl EventHandler<BlockFertilizeEvent> for FertilizeHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, BlockFertilizeEvent>) {
+        if !crate::feature_active(config::FEATURE_GROWTH_DELAY) {
+            return;
+        }
         let Ok(mut data) = event.get() else { return };
         if data.cancelled {
             return;
@@ -740,6 +753,9 @@ pub struct StructureGrowHandler;
 
 impl EventHandler<StructureGrowEvent> for StructureGrowHandler {
     async fn handle(&self, server: Server, event: EventRef<'_, StructureGrowEvent>) {
+        if !crate::feature_active(config::FEATURE_GROWTH_DELAY) {
+            return;
+        }
         let Ok(mut data) = event.get() else { return };
         if data.cancelled {
             return;
@@ -770,6 +786,9 @@ impl EventHandler<StructureGrowEvent> for StructureGrowHandler {
 
 // --- Commands ---
 
+use pumpkin_plugin_api::command::{Arg, ArgumentType, StringType};
+use pumpkin_plugin_api::text::TextComponent;
+
 /// `/growthdelay reload`: reloads `growth_delay.json` from disk.
 pub struct ReloadHandler;
 
@@ -780,6 +799,7 @@ impl CommandHandler for ReloadHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
         let path = settings_path();
         let loaded = Settings::load(&path);
         let rules = loaded.rules.len();
@@ -797,11 +817,465 @@ impl CommandHandler for ReloadHandler {
     }
 }
 
+/// `/growthdelay get`: displays current settings.
+pub struct GetHandler;
+
+impl CommandHandler for GetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
+        let settings = crate::with_state(|s| s.growth_delay.clone());
+        let locale = i18n::locale_of_sender(&sender);
+        let untracked_str = match settings.untracked {
+            Untracked::Allow => "allow",
+            Untracked::Block => "block",
+        };
+        let mut lines = vec![
+            i18n::tr("growthdelay.get_header", locale, &[]),
+            i18n::tr(
+                "growthdelay.get.enabled",
+                locale,
+                &[&settings.enabled.to_string()],
+            ),
+            i18n::tr("growthdelay.get.untracked", locale, &[untracked_str]),
+        ];
+        for rule in &settings.rules {
+            let mut blocks: Vec<&String> = rule.blocks.iter().collect();
+            blocks.sort();
+            let blocks_str = blocks
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(i18n::tr(
+                "growthdelay.get.rule",
+                locale,
+                &[
+                    &rule.id,
+                    &format_duration(rule.delay_seconds),
+                    &rule.bone_meal.to_string(),
+                    &blocks_str,
+                ],
+            ));
+        }
+        sender.send_message(TextComponent::from_legacy_string(&lines.join("\n")));
+        Ok(settings.rules.len() as i32)
+    }
+}
+
+/// `/growthdelay set enabled|untracked <value>`: updates a scalar setting.
+pub struct SetHandler {
+    key: &'static str,
+}
+
+impl CommandHandler for SetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
+        let raw = crate::arg_string(&args, "value");
+        let bool_val = match args.get_value("value") {
+            Arg::Bool(b) => Some(b),
+            _ => None,
+        };
+        let result = crate::with_state(|s| {
+            let settings = &mut s.growth_delay;
+            let path = format!("{}/growth_delay.json", s.data_folder);
+            match self.key {
+                "enabled" => match bool_val {
+                    Some(b) => {
+                        settings.enabled = b;
+                        let _ = settings.save(&path);
+                        Ok(b.to_string())
+                    }
+                    None => Err(()),
+                },
+                "untracked" => match raw.as_str() {
+                    "allow" => {
+                        settings.untracked = Untracked::Allow;
+                        let _ = settings.save(&path);
+                        Ok("allow".to_string())
+                    }
+                    "block" => {
+                        settings.untracked = Untracked::Block;
+                        let _ = settings.save(&path);
+                        Ok("block".to_string())
+                    }
+                    _ => Err(()),
+                },
+                _ => Err(()),
+            }
+        });
+        match result {
+            Ok(value_str) => {
+                sender.send_message(i18n::msg_sender(
+                    "growthdelay.set_ok",
+                    &sender,
+                    &[self.key, &value_str],
+                ));
+                Ok(1)
+            }
+            Err(()) => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "growthdelay.set_invalid",
+                &sender,
+                &[self.key],
+            ))),
+        }
+    }
+}
+
+/// `/growthdelay rule list`: lists all rules.
+pub struct RuleListHandler;
+
+impl CommandHandler for RuleListHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
+        let settings = crate::with_state(|s| s.growth_delay.clone());
+        if settings.rules.is_empty() {
+            sender.send_message(i18n::msg_sender(
+                "growthdelay.rule_list_empty",
+                &sender,
+                &[],
+            ));
+            return Ok(0);
+        }
+        let locale = i18n::locale_of_sender(&sender);
+        let mut lines = vec![i18n::tr("growthdelay.rule_list_header", locale, &[])];
+        for rule in &settings.rules {
+            lines.push(i18n::tr(
+                "growthdelay.rule_entry",
+                locale,
+                &[
+                    &rule.id,
+                    &format_duration(rule.delay_seconds),
+                    &rule.bone_meal.to_string(),
+                    &rule.blocks.len().to_string(),
+                ],
+            ));
+        }
+        sender.send_message(TextComponent::from_legacy_string(&lines.join("\n")));
+        Ok(settings.rules.len() as i32)
+    }
+}
+
+/// `/growthdelay rule add <id> <delay> [bone_meal]`: adds a new rule.
+pub struct RuleAddHandler;
+
+impl CommandHandler for RuleAddHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
+        let id = crate::arg_string(&args, "id");
+        if id.is_empty() {
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "usage.growthdelay_rule_add",
+                &sender,
+                &[],
+            )));
+        }
+        let delay_raw = crate::arg_string(&args, "delay");
+        let delay_seconds = match parse_duration(&delay_raw) {
+            Some(d) => d,
+            None => {
+                return Err(CommandError::CommandFailed(i18n::msg_sender(
+                    "growthdelay.rule_invalid_delay",
+                    &sender,
+                    &[&delay_raw],
+                )))
+            }
+        };
+        let bone_meal = match args.get_value("bone_meal") {
+            Arg::Bool(b) => b,
+            _ => false,
+        };
+        let exists = crate::with_state(|s| {
+            let settings = &mut s.growth_delay;
+            if settings.rules.iter().any(|r| r.id == id) {
+                return true;
+            }
+            settings.rules.push(Rule {
+                id: id.clone(),
+                blocks: HashSet::new(),
+                delay_seconds,
+                bone_meal,
+            });
+            let _ = settings.save(&format!("{}/growth_delay.json", s.data_folder));
+            false
+        });
+        if exists {
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "growthdelay.rule_already_exists",
+                &sender,
+                &[&id],
+            )));
+        }
+        let delay_str = format_duration(delay_seconds);
+        sender.send_message(i18n::msg_sender(
+            "growthdelay.rule_added",
+            &sender,
+            &[&id, &delay_str],
+        ));
+        Ok(1)
+    }
+}
+
+/// `/growthdelay rule remove <id>`: removes a rule.
+pub struct RuleRemoveHandler;
+
+impl CommandHandler for RuleRemoveHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
+        let id = crate::arg_string(&args, "id");
+        let removed = crate::with_state(|s| {
+            let settings = &mut s.growth_delay;
+            let len_before = settings.rules.len();
+            settings.rules.retain(|r| r.id != id);
+            let removed = settings.rules.len() < len_before;
+            if removed {
+                let _ = settings.save(&format!("{}/growth_delay.json", s.data_folder));
+            }
+            removed
+        });
+        if !removed {
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "growthdelay.rule_not_found",
+                &sender,
+                &[&id],
+            )));
+        }
+        sender.send_message(i18n::msg_sender(
+            "growthdelay.rule_removed",
+            &sender,
+            &[&id],
+        ));
+        Ok(1)
+    }
+}
+
+/// `/growthdelay rule block add|remove <rule_id> <block>`: manages blocks in a rule.
+pub struct RuleBlockHandler {
+    add: bool,
+}
+
+impl CommandHandler for RuleBlockHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
+        let rule_id = crate::arg_string(&args, "rule_id");
+        let raw_block = crate::arg_string(&args, "block");
+        if rule_id.is_empty() || raw_block.is_empty() {
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "usage.growthdelay_rule_block",
+                &sender,
+                &[],
+            )));
+        }
+        let block = normalize_block(&raw_block);
+        if pumpkin_plugin_api::world::resolve_block_state(&block, &[]).is_none() {
+            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                "error.unknown_block",
+                &sender,
+                &[&raw_block],
+            )));
+        }
+        let result = crate::with_state(|s| {
+            let settings = &mut s.growth_delay;
+            let Some(rule) = settings.rules.iter_mut().find(|r| r.id == rule_id) else {
+                return Err("not_found");
+            };
+            let changed = if self.add {
+                rule.blocks.insert(block.clone())
+            } else {
+                rule.blocks.remove(&block)
+            };
+            if changed {
+                let _ = settings.save(&format!("{}/growth_delay.json", s.data_folder));
+            }
+            Ok(changed)
+        });
+        match result {
+            Err(_) => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "growthdelay.rule_not_found",
+                &sender,
+                &[&rule_id],
+            ))),
+            Ok(changed) => {
+                let key = match (self.add, changed) {
+                    (true, true) => "growthdelay.rule_block_added",
+                    (true, false) => "growthdelay.rule_block_already_present",
+                    (false, true) => "growthdelay.rule_block_removed",
+                    (false, false) => "growthdelay.rule_block_not_present",
+                };
+                sender.send_message(i18n::msg_sender(key, &sender, &[&block, &rule_id]));
+                Ok(if changed { 1 } else { 0 })
+            }
+        }
+    }
+}
+
+/// `/growthdelay rule set delay|bonemeal <rule_id> <value>`: updates a rule property.
+pub struct RuleSetHandler {
+    field: &'static str,
+}
+
+impl CommandHandler for RuleSetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_GROWTH_DELAY, &sender)?;
+        let rule_id = crate::arg_string(&args, "rule_id");
+        let raw_value = crate::arg_string(&args, "value");
+        let bool_val = match args.get_value("value") {
+            Arg::Bool(b) => Some(b),
+            _ => None,
+        };
+        let result = crate::with_state(|s| {
+            let settings = &mut s.growth_delay;
+            let Some(rule) = settings.rules.iter_mut().find(|r| r.id == rule_id) else {
+                return Err("not_found");
+            };
+            match self.field {
+                "delay" => match parse_duration(&raw_value) {
+                    Some(d) => {
+                        rule.delay_seconds = d;
+                        let _ = settings.save(&format!("{}/growth_delay.json", s.data_folder));
+                        Ok(format_duration(d))
+                    }
+                    None => Err("invalid_delay"),
+                },
+                "bonemeal" => match bool_val {
+                    Some(b) => {
+                        rule.bone_meal = b;
+                        let _ = settings.save(&format!("{}/growth_delay.json", s.data_folder));
+                        Ok(b.to_string())
+                    }
+                    None => Err("invalid_bool"),
+                },
+                _ => Err("unknown_field"),
+            }
+        });
+        match result {
+            Err("not_found") => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "growthdelay.rule_not_found",
+                &sender,
+                &[&rule_id],
+            ))),
+            Err(_) => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "growthdelay.rule_set_invalid",
+                &sender,
+                &[self.field, &raw_value],
+            ))),
+            Ok(value_str) => {
+                sender.send_message(i18n::msg_sender(
+                    "growthdelay.rule_set_ok",
+                    &sender,
+                    &[self.field, &rule_id, &value_str],
+                ));
+                Ok(1)
+            }
+        }
+    }
+}
+
 /// Builds the admin `/growthdelay` command.
 pub fn admin_command() -> Command {
+    let str_arg =
+        |name: &str| CommandNode::argument(name, &ArgumentType::String(StringType::SingleWord));
     Command::new(&["growthdelay".to_string()], "Manage plant growth delays")
         .then(CommandNode::literal("reload").execute(ReloadHandler))
-        .execute(ReloadHandler)
+        .then(CommandNode::literal("get").execute(GetHandler))
+        .then(
+            CommandNode::literal("set")
+                .then(
+                    CommandNode::literal("enabled").then(
+                        CommandNode::argument("value", &ArgumentType::Bool)
+                            .execute(SetHandler { key: "enabled" }),
+                    ),
+                )
+                .then(
+                    CommandNode::literal("untracked")
+                        .then(str_arg("value").execute(SetHandler { key: "untracked" })),
+                ),
+        )
+        .then(
+            CommandNode::literal("rule")
+                .then(CommandNode::literal("list").execute(RuleListHandler))
+                .then(
+                    CommandNode::literal("add").then(
+                        str_arg("id").then(
+                            str_arg("delay").then(
+                                CommandNode::argument("bone_meal", &ArgumentType::Bool)
+                                    .execute(RuleAddHandler)
+                                    .execute(RuleAddHandler),
+                            ),
+                        ),
+                    ),
+                )
+                .then(CommandNode::literal("remove").then(str_arg("id").execute(RuleRemoveHandler)))
+                .then(
+                    CommandNode::literal("block")
+                        .then(
+                            CommandNode::literal("add")
+                                .then(str_arg("rule_id").then(
+                                    str_arg("block").execute(RuleBlockHandler { add: true }),
+                                )),
+                        )
+                        .then(
+                            CommandNode::literal("remove").then(
+                                str_arg("rule_id").then(
+                                    str_arg("block").execute(RuleBlockHandler { add: false }),
+                                ),
+                            ),
+                        ),
+                )
+                .then(
+                    CommandNode::literal("set")
+                        .then(
+                            CommandNode::literal("delay").then(
+                                str_arg("rule_id").then(
+                                    str_arg("value").execute(RuleSetHandler { field: "delay" }),
+                                ),
+                            ),
+                        )
+                        .then(
+                            CommandNode::literal("bonemeal").then(
+                                str_arg("rule_id").then(
+                                    CommandNode::argument("value", &ArgumentType::Bool)
+                                        .execute(RuleSetHandler { field: "bonemeal" }),
+                                ),
+                            ),
+                        ),
+                ),
+        )
+        .execute(GetHandler)
 }
 
 #[cfg(test)]

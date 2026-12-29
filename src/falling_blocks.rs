@@ -56,6 +56,7 @@ use pumpkin_plugin_api::server::CommandSender as ExecSender;
 use pumpkin_plugin_api::world::BlockFlags;
 use pumpkin_plugin_api::Server;
 
+use crate::config;
 use crate::i18n;
 
 /// Default maximum number of positions waiting in the queue.
@@ -480,6 +481,9 @@ pub struct PlaceHandler;
 
 impl EventHandler<BlockPlaceEvent> for PlaceHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, BlockPlaceEvent>) {
+        if !crate::feature_active(config::FEATURE_FALLING_BLOCKS) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         if data.cancelled {
             return;
@@ -502,6 +506,9 @@ pub struct PhysicsHandler;
 
 impl EventHandler<BlockPhysicsEvent> for PhysicsHandler {
     async fn handle(&self, _server: Server, event: EventRef<'_, BlockPhysicsEvent>) {
+        if !crate::feature_active(config::FEATURE_FALLING_BLOCKS) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         if data.cancelled {
             return;
@@ -532,6 +539,9 @@ pub struct TickHandler;
 
 impl EventHandler<ServerTickStartEvent> for TickHandler {
     async fn handle(&self, server: Server, event: EventRef<'_, ServerTickStartEvent>) {
+        if !crate::feature_active(config::FEATURE_FALLING_BLOCKS) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         let interval = crate::with_state(|s| s.falling_blocks.check_interval_ticks);
         if data.tick % interval.max(1) as i32 == 0 {
@@ -541,6 +551,9 @@ impl EventHandler<ServerTickStartEvent> for TickHandler {
 }
 
 // --- Commands ---
+
+use pumpkin_plugin_api::command::{Arg, ArgumentType, StringType};
+use pumpkin_plugin_api::text::TextComponent;
 
 /// `/fallingblocks reload`: reloads `falling_blocks.json` from disk.
 pub struct ReloadHandler;
@@ -552,6 +565,7 @@ impl CommandHandler for ReloadHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_FALLING_BLOCKS, &sender)?;
         let path = settings_path();
         let loaded = Settings::load(&path);
         let count = loaded.blocks.len();
@@ -568,14 +582,420 @@ impl CommandHandler for ReloadHandler {
     }
 }
 
+/// `/fallingblocks get`: displays current settings.
+pub struct GetHandler;
+
+impl CommandHandler for GetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_FALLING_BLOCKS, &sender)?;
+        let settings = crate::with_state(|s| s.falling_blocks.clone());
+        let locale = i18n::locale_of_sender(&sender);
+        let mut blocks: Vec<&String> = settings.blocks.iter().collect();
+        blocks.sort();
+        let blocks_str = blocks
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut supports: Vec<(&String, &u32)> = settings.support_blocks.iter().collect();
+        supports.sort_by(|a, b| a.0.cmp(b.0));
+        let supports_str = supports
+            .iter()
+            .map(|(name, range)| format!("{name}:{range}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let lines = [
+            i18n::tr("fallingblocks.get_header", locale, &[]),
+            i18n::tr(
+                "fallingblocks.get.enabled",
+                locale,
+                &[&settings.enabled.to_string()],
+            ),
+            i18n::tr("fallingblocks.get.blocks", locale, &[&blocks_str]),
+            i18n::tr("fallingblocks.get.support_blocks", locale, &[&supports_str]),
+            i18n::tr(
+                "fallingblocks.get.support_range",
+                locale,
+                &[&settings.support_range.to_string()],
+            ),
+            i18n::tr(
+                "fallingblocks.get.max_queue_size",
+                locale,
+                &[&settings.max_queue_size.to_string()],
+            ),
+            i18n::tr(
+                "fallingblocks.get.max_chain_depth",
+                locale,
+                &[&settings.max_chain_depth.to_string()],
+            ),
+            i18n::tr(
+                "fallingblocks.get.check_interval",
+                locale,
+                &[&settings.check_interval_ticks.to_string()],
+            ),
+        ];
+        sender.send_message(TextComponent::from_legacy_string(&lines.join("\n")));
+        Ok(1)
+    }
+}
+
+/// `/fallingblocks set <key> <value>`: updates a scalar setting, persisted.
+pub struct SetHandler {
+    key: &'static str,
+}
+
+impl CommandHandler for SetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_FALLING_BLOCKS, &sender)?;
+        let raw = crate::arg_string(&args, "value");
+        let bool_val = match args.get_value("value") {
+            Arg::Bool(b) => Some(b),
+            _ => None,
+        };
+        let result = crate::with_state(|s| {
+            let settings = &mut s.falling_blocks;
+            let path = format!("{}/falling_blocks.json", s.data_folder);
+            match self.key {
+                "enabled" => match bool_val {
+                    Some(b) => {
+                        settings.enabled = b;
+                        let _ = settings.save(&path);
+                        Ok(b.to_string())
+                    }
+                    None => Err(()),
+                },
+                "support-range" => match raw.parse::<u32>() {
+                    Ok(n) => {
+                        settings.support_range = n.clamp(0, 16);
+                        let _ = settings.save(&path);
+                        Ok(settings.support_range.to_string())
+                    }
+                    Err(_) => Err(()),
+                },
+                "max-queue-size" => match raw.parse::<usize>() {
+                    Ok(n) => {
+                        settings.max_queue_size = n.clamp(1, 4096);
+                        let _ = settings.save(&path);
+                        Ok(settings.max_queue_size.to_string())
+                    }
+                    Err(_) => Err(()),
+                },
+                "max-chain-depth" => match raw.parse::<u32>() {
+                    Ok(n) => {
+                        settings.max_chain_depth = n.clamp(1, 256);
+                        let _ = settings.save(&path);
+                        Ok(settings.max_chain_depth.to_string())
+                    }
+                    Err(_) => Err(()),
+                },
+                "check-interval-ticks" => match raw.parse::<u32>() {
+                    Ok(n) => {
+                        settings.check_interval_ticks = n.clamp(1, 200);
+                        let _ = settings.save(&path);
+                        Ok(settings.check_interval_ticks.to_string())
+                    }
+                    Err(_) => Err(()),
+                },
+                _ => Err(()),
+            }
+        });
+        match result {
+            Ok(value_str) => {
+                sender.send_message(i18n::msg_sender(
+                    "fallingblocks.set_ok",
+                    &sender,
+                    &[self.key, &value_str],
+                ));
+                Ok(1)
+            }
+            Err(()) => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "fallingblocks.set_invalid",
+                &sender,
+                &[self.key],
+            ))),
+        }
+    }
+}
+
+/// `/fallingblocks block add|remove|list [block]`: manages falling block list.
+pub struct BlockListHandler {
+    action: &'static str,
+}
+
+impl CommandHandler for BlockListHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_FALLING_BLOCKS, &sender)?;
+        match self.action {
+            "list" => {
+                let settings = crate::with_state(|s| s.falling_blocks.clone());
+                let mut blocks: Vec<&String> = settings.blocks.iter().collect();
+                blocks.sort();
+                let items = blocks
+                    .iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if items.is_empty() {
+                    sender.send_message(i18n::msg_sender(
+                        "fallingblocks.block_list_empty",
+                        &sender,
+                        &[],
+                    ));
+                } else {
+                    sender.send_message(i18n::msg_sender(
+                        "fallingblocks.block_list",
+                        &sender,
+                        &[&items],
+                    ));
+                }
+                Ok(blocks.len() as i32)
+            }
+            "add" | "remove" => {
+                let raw = crate::arg_string(&args, "block");
+                if raw.is_empty() {
+                    return Err(CommandError::CommandFailed(i18n::msg_sender(
+                        "usage.fallingblocks_block",
+                        &sender,
+                        &[],
+                    )));
+                }
+                let name = crate::sightline::normalize_block(&raw);
+                if pumpkin_plugin_api::world::resolve_block_state(&name, &[]).is_none() {
+                    return Err(CommandError::CommandFailed(i18n::msg_sender(
+                        "error.unknown_block",
+                        &sender,
+                        &[&raw],
+                    )));
+                }
+                let adding = self.action == "add";
+                let changed = crate::with_state(|s| {
+                    let settings = &mut s.falling_blocks;
+                    let changed = if adding {
+                        settings.blocks.insert(name.clone())
+                    } else {
+                        settings.blocks.remove(&name)
+                    };
+                    if changed {
+                        let _ = settings.save(&format!("{}/falling_blocks.json", s.data_folder));
+                    }
+                    changed
+                });
+                let key = match (adding, changed) {
+                    (true, true) => "fallingblocks.block_added",
+                    (true, false) => "fallingblocks.block_already_present",
+                    (false, true) => "fallingblocks.block_removed",
+                    (false, false) => "fallingblocks.block_not_present",
+                };
+                sender.send_message(i18n::msg_sender(key, &sender, &[&name]));
+                Ok(if changed { 1 } else { 0 })
+            }
+            _ => Ok(0),
+        }
+    }
+}
+
+/// `/fallingblocks support add <block> [range]|remove <block>|list`: manages support blocks.
+pub struct SupportListHandler {
+    action: &'static str,
+}
+
+impl CommandHandler for SupportListHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_FALLING_BLOCKS, &sender)?;
+        match self.action {
+            "list" => {
+                let settings = crate::with_state(|s| s.falling_blocks.clone());
+                let mut supports: Vec<(&String, &u32)> = settings.support_blocks.iter().collect();
+                supports.sort_by(|a, b| a.0.cmp(b.0));
+                if supports.is_empty() {
+                    sender.send_message(i18n::msg_sender(
+                        "fallingblocks.support_list_empty",
+                        &sender,
+                        &[],
+                    ));
+                } else {
+                    let items = supports
+                        .iter()
+                        .map(|(name, range)| format!("{name} (range {range})"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    sender.send_message(i18n::msg_sender(
+                        "fallingblocks.support_list",
+                        &sender,
+                        &[&items],
+                    ));
+                }
+                Ok(supports.len() as i32)
+            }
+            "add" => {
+                let raw = crate::arg_string(&args, "block");
+                if raw.is_empty() {
+                    return Err(CommandError::CommandFailed(i18n::msg_sender(
+                        "usage.fallingblocks_support_add",
+                        &sender,
+                        &[],
+                    )));
+                }
+                let name = crate::sightline::normalize_block(&raw);
+                if pumpkin_plugin_api::world::resolve_block_state(&name, &[]).is_none() {
+                    return Err(CommandError::CommandFailed(i18n::msg_sender(
+                        "error.unknown_block",
+                        &sender,
+                        &[&raw],
+                    )));
+                }
+                let range_raw = crate::arg_string(&args, "range");
+                let range = if range_raw.is_empty() {
+                    crate::with_state(|s| s.falling_blocks.support_range)
+                } else {
+                    match range_raw.parse::<u32>() {
+                        Ok(n) => n.clamp(0, 16),
+                        Err(_) => {
+                            return Err(CommandError::CommandFailed(i18n::msg_sender(
+                                "fallingblocks.support_invalid_range",
+                                &sender,
+                                &[&range_raw],
+                            )))
+                        }
+                    }
+                };
+                crate::with_state(|s| {
+                    let settings = &mut s.falling_blocks;
+                    settings.support_blocks.insert(name.clone(), range);
+                    let _ = settings.save(&format!("{}/falling_blocks.json", s.data_folder));
+                });
+                let range_str = range.to_string();
+                sender.send_message(i18n::msg_sender(
+                    "fallingblocks.support_added",
+                    &sender,
+                    &[&name, &range_str],
+                ));
+                Ok(1)
+            }
+            "remove" => {
+                let raw = crate::arg_string(&args, "block");
+                if raw.is_empty() {
+                    return Err(CommandError::CommandFailed(i18n::msg_sender(
+                        "usage.fallingblocks_support_remove",
+                        &sender,
+                        &[],
+                    )));
+                }
+                let name = crate::sightline::normalize_block(&raw);
+                let removed = crate::with_state(|s| {
+                    let settings = &mut s.falling_blocks;
+                    let removed = settings.support_blocks.remove(&name).is_some();
+                    if removed {
+                        let _ = settings.save(&format!("{}/falling_blocks.json", s.data_folder));
+                    }
+                    removed
+                });
+                let key = if removed {
+                    "fallingblocks.support_removed"
+                } else {
+                    "fallingblocks.support_not_present"
+                };
+                sender.send_message(i18n::msg_sender(key, &sender, &[&name]));
+                Ok(if removed { 1 } else { 0 })
+            }
+            _ => Ok(0),
+        }
+    }
+}
+
 /// Builds the admin `/fallingblocks` command.
 pub fn admin_command() -> Command {
+    let str_arg =
+        |name: &str| CommandNode::argument(name, &ArgumentType::String(StringType::SingleWord));
     Command::new(
         &["fallingblocks".to_string()],
         "Manage experimental falling block physics",
     )
     .then(CommandNode::literal("reload").execute(ReloadHandler))
-    .execute(ReloadHandler)
+    .then(CommandNode::literal("get").execute(GetHandler))
+    .then(
+        CommandNode::literal("set")
+            .then(
+                CommandNode::literal("enabled").then(
+                    CommandNode::argument("value", &ArgumentType::Bool)
+                        .execute(SetHandler { key: "enabled" }),
+                ),
+            )
+            .then(
+                CommandNode::literal("support-range").then(str_arg("value").execute(SetHandler {
+                    key: "support-range",
+                })),
+            )
+            .then(
+                CommandNode::literal("max-queue-size").then(str_arg("value").execute(SetHandler {
+                    key: "max-queue-size",
+                })),
+            )
+            .then(
+                CommandNode::literal("max-chain-depth").then(str_arg("value").execute(
+                    SetHandler {
+                        key: "max-chain-depth",
+                    },
+                )),
+            )
+            .then(
+                CommandNode::literal("check-interval-ticks").then(str_arg("value").execute(
+                    SetHandler {
+                        key: "check-interval-ticks",
+                    },
+                )),
+            ),
+    )
+    .then(
+        CommandNode::literal("block")
+            .then(CommandNode::literal("list").execute(BlockListHandler { action: "list" }))
+            .then(
+                CommandNode::literal("add")
+                    .then(str_arg("block").execute(BlockListHandler { action: "add" })),
+            )
+            .then(
+                CommandNode::literal("remove")
+                    .then(str_arg("block").execute(BlockListHandler { action: "remove" })),
+            ),
+    )
+    .then(
+        CommandNode::literal("support")
+            .then(CommandNode::literal("list").execute(SupportListHandler { action: "list" }))
+            .then(
+                CommandNode::literal("add").then(
+                    str_arg("block").then(
+                        str_arg("range")
+                            .execute(SupportListHandler { action: "add" })
+                            .execute(SupportListHandler { action: "add" }),
+                    ),
+                ),
+            )
+            .then(
+                CommandNode::literal("remove")
+                    .then(str_arg("block").execute(SupportListHandler { action: "remove" })),
+            ),
+    )
+    .execute(GetHandler)
 }
 
 #[cfg(test)]

@@ -19,11 +19,13 @@ use pumpkin_plugin_api::commands::CommandHandler;
 use pumpkin_plugin_api::common::BlockPos;
 use pumpkin_plugin_api::events::{EventHandler, EventRef, PlayerLeaveEvent, ServerTickStartEvent};
 use pumpkin_plugin_api::scoreboard::Scoreboard;
+use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::world::BoundingBox;
 use pumpkin_plugin_api::{
     BlockState, NametagVisibility, Player, Server, TeamSettingsBuilder, World,
 };
 
+use crate::config;
 use crate::i18n;
 
 /// Name of the "hidden nametag" team, per observer (16 chars max).
@@ -435,6 +437,9 @@ pub struct TickHandler;
 
 impl EventHandler<ServerTickStartEvent> for TickHandler {
     async fn handle(&self, server: Server, event: EventRef<'_, ServerTickStartEvent>) {
+        if !crate::feature_active(config::FEATURE_SIGHTLINE) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         let interval = crate::with_state(|s| s.sightline.check_interval_ticks);
         if data.tick % interval.max(1) as i32 == 0 {
@@ -448,6 +453,9 @@ pub struct LeaveHandler;
 
 impl EventHandler<PlayerLeaveEvent> for LeaveHandler {
     async fn handle(&self, server: Server, event: EventRef<'_, PlayerLeaveEvent>) {
+        if !crate::feature_active(config::FEATURE_SIGHTLINE) {
+            return;
+        }
         let Ok(data) = event.get() else { return };
         let leaver = data.player.get_name();
         for viewer in server.get_all_players() {
@@ -480,6 +488,7 @@ impl CommandHandler for ToggleHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_SIGHTLINE, &sender)?;
         let targets = match args.get_value("players") {
             Arg::Players(players) => players,
             _ => Vec::new(),
@@ -556,6 +565,7 @@ impl CommandHandler for ListModifyHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_SIGHTLINE, &sender)?;
         let raw = crate::arg_string(&args, "block");
         if raw.is_empty() {
             return Err(CommandError::CommandFailed(i18n::msg_sender(
@@ -622,6 +632,7 @@ impl CommandHandler for ListShowHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_SIGHTLINE, &sender)?;
         let (empty, items) = crate::with_state(|s| {
             let set = if self.list == "excluded" {
                 &s.sightline.excluded
@@ -666,9 +677,187 @@ impl CommandHandler for ReloadHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_SIGHTLINE, &sender)?;
         let path = settings_path();
         crate::with_state(|s| s.sightline = Settings::load(&path));
         sender.send_message(i18n::msg_sender("sightline.reloaded", &sender, &[]));
+        Ok(1)
+    }
+}
+
+/// Builds the `/sightline set <key> <value>` sub-tree for scalar settings.
+pub fn set_command() -> CommandNode {
+    let str_arg = || CommandNode::argument("value", &ArgumentType::String(StringType::SingleWord));
+    let bool_arg = || CommandNode::argument("value", &ArgumentType::Bool);
+    CommandNode::literal("set")
+        .then(
+            CommandNode::literal("check-interval-ticks").then(str_arg().execute(SetHandler {
+                key: "check-interval-ticks",
+            })),
+        )
+        .then(
+            CommandNode::literal("max-distance").then(str_arg().execute(SetHandler {
+                key: "max-distance",
+            })),
+        )
+        .then(
+            CommandNode::literal("hide-when-sneaking").then(bool_arg().execute(SetHandler {
+                key: "hide-when-sneaking",
+            })),
+        )
+        .then(
+            CommandNode::literal("fov-cone-degrees").then(str_arg().execute(SetHandler {
+                key: "fov-cone-degrees",
+            })),
+        )
+        .then(
+            CommandNode::literal("exact-raycast").then(bool_arg().execute(SetHandler {
+                key: "exact-raycast",
+            })),
+        )
+}
+
+/// `/sightline set <key> <value>`: updates a scalar setting, persisted.
+pub struct SetHandler {
+    key: &'static str,
+}
+
+impl CommandHandler for SetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_SIGHTLINE, &sender)?;
+        let raw = crate::arg_string(&args, "value");
+        let bool_val = match args.get_value("value") {
+            Arg::Bool(b) => Some(b),
+            _ => None,
+        };
+        let result = crate::with_state(|s| {
+            let settings = &mut s.sightline;
+            let path = format!("{}/sightline.json", s.data_folder);
+            match self.key {
+                "check-interval-ticks" => match raw.parse::<u32>() {
+                    Ok(n) => {
+                        settings.check_interval_ticks = n.clamp(1, 1200);
+                        let _ = settings.save(&path);
+                        Ok(settings.check_interval_ticks.to_string())
+                    }
+                    Err(_) => Err(()),
+                },
+                "max-distance" => match raw.parse::<f64>() {
+                    Ok(n) => {
+                        settings.max_distance = n.max(1.0);
+                        let _ = settings.save(&path);
+                        Ok(format!("{:.1}", settings.max_distance))
+                    }
+                    Err(_) => Err(()),
+                },
+                "hide-when-sneaking" => match bool_val {
+                    Some(b) => {
+                        settings.hide_when_sneaking = b;
+                        let _ = settings.save(&path);
+                        Ok(b.to_string())
+                    }
+                    None => Err(()),
+                },
+                "fov-cone-degrees" => match raw.parse::<f64>() {
+                    Ok(n) => {
+                        settings.fov_cone_degrees = n.clamp(0.0, 180.0);
+                        let _ = settings.save(&path);
+                        Ok(format!("{:.1}", settings.fov_cone_degrees))
+                    }
+                    Err(_) => Err(()),
+                },
+                "exact-raycast" => match bool_val {
+                    Some(b) => {
+                        settings.exact_raycast = b;
+                        let _ = settings.save(&path);
+                        Ok(b.to_string())
+                    }
+                    None => Err(()),
+                },
+                _ => Err(()),
+            }
+        });
+        match result {
+            Ok(value_str) => {
+                sender.send_message(i18n::msg_sender(
+                    "sightline.set_ok",
+                    &sender,
+                    &[self.key, &value_str],
+                ));
+                Ok(1)
+            }
+            Err(()) => Err(CommandError::CommandFailed(i18n::msg_sender(
+                "sightline.set_invalid",
+                &sender,
+                &[self.key],
+            ))),
+        }
+    }
+}
+
+/// `/sightline get`: displays current settings.
+pub struct GetHandler;
+
+impl CommandHandler for GetHandler {
+    async fn handle(
+        &self,
+        sender: CommandSender,
+        _server: Server,
+        _args: ConsumedArgs,
+    ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_SIGHTLINE, &sender)?;
+        let settings = crate::with_state(|s| s.sightline.clone());
+        let locale = i18n::locale_of_sender(&sender);
+        let header = i18n::tr("sightline.get_header", locale, &[]);
+        let lines = vec![
+            header,
+            i18n::tr(
+                "sightline.get.check_interval",
+                locale,
+                &[&settings.check_interval_ticks.to_string()],
+            ),
+            i18n::tr(
+                "sightline.get.max_distance",
+                locale,
+                &[&format!("{:.1}", settings.max_distance)],
+            ),
+            i18n::tr(
+                "sightline.get.hide_sneaking",
+                locale,
+                &[&settings.hide_when_sneaking.to_string()],
+            ),
+            i18n::tr(
+                "sightline.get.fov_cone",
+                locale,
+                &[&format!("{:.1}", settings.fov_cone_degrees)],
+            ),
+            i18n::tr(
+                "sightline.get.exact_raycast",
+                locale,
+                &[&settings.exact_raycast.to_string()],
+            ),
+            i18n::tr(
+                "sightline.get.excluded_count",
+                locale,
+                &[&settings.excluded.len().to_string()],
+            ),
+            i18n::tr(
+                "sightline.get.included_count",
+                locale,
+                &[&settings.included.len().to_string()],
+            ),
+            i18n::tr(
+                "sightline.get.toggled_off_count",
+                locale,
+                &[&settings.toggled_off.len().to_string()],
+            ),
+        ];
+        sender.send_message(TextComponent::from_legacy_string(&lines.join("\n")));
         Ok(1)
     }
 }

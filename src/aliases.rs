@@ -34,6 +34,7 @@ use pumpkin_plugin_api::server::CommandSender as ExecSender;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::Server;
 
+use crate::config;
 use crate::i18n;
 
 /// Max alias nesting depth (loop protection).
@@ -56,6 +57,8 @@ pub const RESERVED: &[&str] = &[
     "sightline",
     "alias",
     "fallingblocks",
+    "growthdelay",
+    "rpumpkin",
 ];
 
 /// Returns whether `name` is a valid alias name (command literal: no
@@ -210,6 +213,7 @@ impl CommandHandler for AliasHandler {
         server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_ALIASES, &sender)?;
         let target = crate::with_state(|s| s.aliases.get(&self.alias).cloned());
         let Some(target) = target else {
             return Err(CommandError::CommandFailed(i18n::msg_sender(
@@ -239,6 +243,7 @@ impl CommandHandler for AliasListHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_ALIASES, &sender)?;
         let aliases = crate::with_state(|s| s.aliases.clone());
         if aliases.is_empty() {
             sender.send_message(i18n::msg_sender("alias.list_empty", &sender, &[]));
@@ -265,6 +270,7 @@ impl CommandHandler for AliasAddHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_ALIASES, &sender)?;
         let raw_name = crate::arg_string(&args, "name");
         let name = raw_name.to_ascii_lowercase();
         if !is_valid_name(&name) {
@@ -315,6 +321,7 @@ impl CommandHandler for AliasRemoveHandler {
         _server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_ALIASES, &sender)?;
         let name = crate::arg_string(&args, "name").to_ascii_lowercase();
         let (removed, data_folder, snapshot) = crate::with_state(|s| {
             let removed = s.aliases.remove(&name).is_some();
@@ -349,6 +356,7 @@ impl CommandHandler for AliasReloadHandler {
         _server: Server,
         _args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
+        crate::require_feature(config::FEATURE_ALIASES, &sender)?;
         let data_folder = crate::with_state(|s| s.data_folder.clone());
         let loaded = load_aliases(&data_folder);
         let count = loaded.len();

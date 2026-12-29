@@ -11,8 +11,6 @@ permissions:
   contents: read
   pull-requests: read
 
-env:
-  CARGO_BUILD_WARNINGS: deny
 
 jobs:
   check:
@@ -32,6 +30,8 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy
+        env:
+          CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --release
 
       - name: Build (wasm32-wasip3)

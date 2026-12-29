@@ -60,5 +60,13 @@
   "chat.do_format": "&7&o[RP] &f%s &7&o: %s",
   "chat.hrp_format": "&8&o[HRP] &7%s : &8%s",
   "growthdelay.reloaded": "&a[growthdelay] Configuration rechargée (%s règles). Fonctionnalité activée.",
-  "growthdelay.reloaded_disabled": "&e[growthdelay] Configuration rechargée (%s règles). Fonctionnalité désactivée dans growth_delay.json."
+  "growthdelay.reloaded_disabled": "&e[growthdelay] Configuration rechargée (%s règles). Fonctionnalité désactivée dans growth_delay.json.",
+  "wakeup.start_title": "&6Vous vous réveillez...",
+  "wakeup.start_subtitle": "&7votre esprit est embrouillé",
+  "wakeup.start_message": "&8[&6Wake Up&8] &7Vous êtes ralenti : impossible de courir pendant &f%s&7.",
+  "wakeup.sprint_blocked": "&8[&6Wake Up&8] &7Impossible de courir, votre esprit est embrouillé...",
+  "wakeup.end_message": "&8[&6Wake Up&8] &aVotre esprit s'éclaircit, vous pouvez courir de nouveau.",
+  "wakeup.duration_seconds": "%s secondes",
+  "wakeup.reloaded": "&a[wakeup] Configuration rechargée. Fonctionnalité activée.",
+  "wakeup.reloaded_disabled": "&e[wakeup] Configuration rechargée. Fonctionnalité désactivée dans wakeup.json."
 }

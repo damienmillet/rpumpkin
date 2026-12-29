@@ -113,6 +113,15 @@
         "fr-FR": "Gérer les délais de croissance des plantes — opérateurs uniquement"
       },
       "display_order": 11
+    },
+    {
+      "name": "wakeup",
+      "permission": "rpumpkin:command.wakeup",
+      "description": {
+        "en-US": "Manage the wake-up effect (first join of the day) — operators only",
+        "fr-FR": "Gérer l'effet de réveil (première connexion du jour) — opérateurs uniquement"
+      },
+      "display_order": 12
     }
   ]
 }

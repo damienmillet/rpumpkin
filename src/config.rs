@@ -16,6 +16,7 @@ pub const FEATURE_SIGHTLINE: &str = "sightline";
 pub const FEATURE_ALIASES: &str = "alias";
 pub const FEATURE_FALLING_BLOCKS: &str = "falling_blocks";
 pub const FEATURE_GROWTH_DELAY: &str = "growth_delay";
+pub const FEATURE_WAKEUP: &str = "wakeup";
 
 /// Default values: (id, description, enabled).
 pub const FEATURES: &[(&str, &str, bool)] = &[
@@ -54,6 +55,11 @@ pub const FEATURES: &[(&str, &str, bool)] = &[
     (
         FEATURE_GROWTH_DELAY,
         "Realistic plant growth delays (/growthdelay, disabled by default)",
+        false,
+    ),
+    (
+        FEATURE_WAKEUP,
+        "Wake-up slowness effect on first join of the day (/wakeup, disabled by default)",
         false,
     ),
 ];

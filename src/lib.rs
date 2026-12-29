@@ -5,9 +5,10 @@
 //! with player head preservation (/job), nametags visible only
 //! with line of sight (/sightline), configurable command
 //! aliases (/alias, aliases.json), experimental falling
-//! block physics (/fallingblocks, disabled by default) and
+//! block physics (/fallingblocks, disabled by default),
 //! configurable plant growth delays (/growthdelay, disabled by
-//! default).
+//! default) and a wake-up slowness effect on first join of the
+//! day (/wakeup, disabled by default).
 
 pub mod aliases;
 pub mod books;
@@ -17,6 +18,7 @@ pub mod growth_delay;
 pub mod i18n;
 pub mod sightline;
 pub mod skins;
+pub mod wakeup;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -70,6 +72,12 @@ struct State {
     falling_queue: std::collections::VecDeque<falling_blocks::PendingFall>,
     /// Deduplication set for queued positions: (world_name, x, y, z).
     falling_queued: std::collections::HashSet<(String, i32, i32, i32)>,
+    /// Settings for the "wakeup" feature (`wakeup.json`).
+    wakeup: wakeup::Settings,
+    /// Last wake-up day per player UUID (UTC day number), from `wakeup_data.json`.
+    wakeup_last_day: HashMap<String, u64>,
+    /// Active wake-up effects: player UUID -> scheduled end-task id.
+    wakeup_active: HashMap<String, u32>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -90,6 +98,9 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
             plantings: HashMap::new(),
             falling_queue: std::collections::VecDeque::new(),
             falling_queued: std::collections::HashSet::new(),
+            wakeup: wakeup::Settings::default(),
+            wakeup_last_day: HashMap::new(),
+            wakeup_active: HashMap::new(),
         });
     }
     f(guard.as_mut().unwrap())
@@ -621,6 +632,8 @@ impl Plugin for RPumpkin {
         let falling_blocks_path = format!("{}/falling_blocks.json", data_folder);
         let growth_delay_path = format!("{}/growth_delay.json", data_folder);
         let growth_delay_data_path = format!("{}/growth_delay_data.json", data_folder);
+        let wakeup_path = format!("{}/wakeup.json", data_folder);
+        let wakeup_data_path = format!("{}/wakeup_data.json", data_folder);
         with_state(|s| {
             s.data_folder = data_folder;
             s.plugin_config = plugin_config;
@@ -884,6 +897,31 @@ impl Plugin for RPumpkin {
                 .await;
         }
 
+        if with_config(|c| c.enabled(config::FEATURE_WAKEUP)) {
+            let wakeup_settings = wakeup::Settings::load(&wakeup_path);
+            let last_day = wakeup::load_last_day(&wakeup_data_path);
+            with_state(|s| {
+                s.wakeup = wakeup_settings;
+                s.wakeup_last_day = last_day;
+            });
+
+            context.register_permission(&Permission {
+                node: "rpumpkin:command.wakeup".into(),
+                description: "Manage the wake-up effect (/wakeup)".into(),
+                default: PermissionDefault::Op(PermissionLevel::Four),
+                children: vec![],
+            })?;
+            context.register_event_handler(wakeup::JoinHandler, EventPriority::Normal, false);
+            context.register_event_handler(wakeup::SprintHandler, EventPriority::Normal, true);
+            context.register_event_handler(wakeup::LeaveHandler, EventPriority::Normal, false);
+            context
+                .register_command(
+                    wakeup::admin_command(),
+                    "rpumpkin:command.wakeup".to_string(),
+                )
+                .await;
+        }
+
         Ok(())
     }
 
@@ -898,6 +936,9 @@ impl Plugin for RPumpkin {
                     java.reset_scoreboard();
                 }
             }
+        }
+        if with_config(|c| c.enabled(config::FEATURE_WAKEUP)) {
+            wakeup::cleanup_all(&context.get_server());
         }
         Ok(())
     }

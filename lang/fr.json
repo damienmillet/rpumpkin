@@ -151,5 +151,13 @@
   "autoplant.soil_removed": "&a[autoplant] Sol &f%s &aretiré de la graine &f%s&a.",
   "autoplant.soil_already_present": "&e[autoplant] Le sol &f%s &eest déjà dans la graine &f%s&e.",
   "autoplant.soil_not_present": "&e[autoplant] Le sol &f%s &en'est pas dans la graine &f%s&e.",
-  "usage.autoplant_seed_add": "&cUsage : /autoplant seed add <item> <bloc> <sol>"
+  "usage.autoplant_seed_add": "&cUsage : /autoplant seed add <item> <bloc> <sol>",
+  "wakeup.start_title": "&6Vous vous réveillez...",
+  "wakeup.start_subtitle": "&7votre esprit est embrouillé",
+  "wakeup.start_message": "&8[&6Wake Up&8] &7Vous êtes ralenti : impossible de courir pendant &f%s&7.",
+  "wakeup.sprint_blocked": "&8[&6Wake Up&8] &7Impossible de courir, votre esprit est embrouillé...",
+  "wakeup.end_message": "&8[&6Wake Up&8] &aVotre esprit s'éclaircit, vous pouvez courir de nouveau.",
+  "wakeup.duration_seconds": "%s secondes",
+  "wakeup.reloaded": "&a[wakeup] Configuration rechargée. Fonctionnalité activée.",
+  "wakeup.reloaded_disabled": "&e[wakeup] Configuration rechargée. Fonctionnalité désactivée dans wakeup.json."
 }

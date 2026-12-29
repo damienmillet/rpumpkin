@@ -7,8 +7,9 @@
 //! aliases (/alias, aliases.json), experimental falling
 //! block physics (/fallingblocks, disabled by default),
 //! configurable plant growth delays (/growthdelay, disabled by
-//! default) and automatic planting of dropped seeds
-//! (/autoplant, disabled by default).
+//! default), automatic planting of dropped seeds
+//! (/autoplant, disabled by default) and a wake-up slowness
+//! effect on first join of the day (/wakeup, disabled by default).
 
 pub mod aliases;
 pub mod autoplant;
@@ -19,6 +20,7 @@ pub mod growth_delay;
 pub mod i18n;
 pub mod sightline;
 pub mod skins;
+pub mod wakeup;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -68,6 +70,12 @@ struct State {
     growth_delay: growth_delay::Settings,
     /// Settings for the "autoplant" feature (`autoplant.json`).
     autoplant: autoplant::Settings,
+    /// Settings for the "wakeup" feature (`wakeup.json`).
+    wakeup: wakeup::Settings,
+    /// Last wake-up day per player UUID (UTC day number), from `wakeup_data.json`.
+    wakeup_last_day: HashMap<String, u64>,
+    /// Active wake-up effects: player UUID -> scheduled end-task id.
+    wakeup_active: HashMap<String, u32>,
     /// Tracked plantings keyed by (world name, x, y, z).
     plantings: HashMap<growth_delay::PlantingKey, growth_delay::Planting>,
     /// Queue of positions pending falling-block conversion.
@@ -92,6 +100,9 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
             falling_blocks: falling_blocks::Settings::default(),
             growth_delay: growth_delay::Settings::default(),
             autoplant: autoplant::Settings::default(),
+            wakeup: wakeup::Settings::default(),
+            wakeup_last_day: HashMap::new(),
+            wakeup_active: HashMap::new(),
             plantings: HashMap::new(),
             falling_queue: std::collections::VecDeque::new(),
             falling_queued: std::collections::HashSet::new(),
@@ -794,6 +805,8 @@ impl Plugin for RPumpkin {
         let growth_delay_path = format!("{}/growth_delay.json", data_folder);
         let growth_delay_data_path = format!("{}/growth_delay_data.json", data_folder);
         let autoplant_path = format!("{}/autoplant.json", data_folder);
+        let wakeup_path = format!("{}/wakeup.json", data_folder);
+        let wakeup_data_path = format!("{}/wakeup_data.json", data_folder);
 
         let sightline_settings = sightline::Settings::load(&sightline_path);
         let falling_settings = falling_blocks::Settings::load(&falling_blocks_path);
@@ -801,6 +814,8 @@ impl Plugin for RPumpkin {
         let plantings = growth_delay::load_plantings(&growth_delay_data_path);
         growth_delay::warn_unknown_blocks(&growth_settings);
         let autoplant_settings = autoplant::Settings::load(&autoplant_path);
+        let wakeup_settings = wakeup::Settings::load(&wakeup_path);
+        let wakeup_last_day = wakeup::load_last_day(&wakeup_data_path);
 
         with_state(|s| {
             s.data_folder = data_folder;
@@ -812,6 +827,8 @@ impl Plugin for RPumpkin {
             s.growth_delay = growth_settings;
             s.plantings = plantings;
             s.autoplant = autoplant_settings;
+            s.wakeup = wakeup_settings;
+            s.wakeup_last_day = wakeup_last_day;
         });
         load_sheets();
 
@@ -1048,6 +1065,23 @@ impl Plugin for RPumpkin {
             )
             .await;
 
+        // --- Wakeup ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.wakeup".into(),
+            description: "Manage the wake-up effect (/wakeup)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        context.register_event_handler(wakeup::JoinHandler, EventPriority::Normal, false);
+        context.register_event_handler(wakeup::SprintHandler, EventPriority::Normal, true);
+        context.register_event_handler(wakeup::LeaveHandler, EventPriority::Normal, false);
+        context
+            .register_command(
+                wakeup::admin_command(),
+                "rpumpkin:command.wakeup".to_string(),
+            )
+            .await;
+
         Ok(())
     }
 
@@ -1059,6 +1093,7 @@ impl Plugin for RPumpkin {
                 java.reset_scoreboard();
             }
         }
+        wakeup::cleanup_all(&context.get_server());
         Ok(())
     }
 }

@@ -17,6 +17,7 @@ pub const FEATURE_ALIASES: &str = "alias";
 pub const FEATURE_FALLING_BLOCKS: &str = "falling_blocks";
 pub const FEATURE_GROWTH_DELAY: &str = "growth_delay";
 pub const FEATURE_AUTOPLANT: &str = "autoplant";
+pub const FEATURE_WAKEUP: &str = "wakeup";
 
 /// Default values: (id, description, enabled).
 pub const FEATURES: &[(&str, &str, bool)] = &[
@@ -60,6 +61,11 @@ pub const FEATURES: &[(&str, &str, bool)] = &[
     (
         FEATURE_AUTOPLANT,
         "Automatic planting of dropped seeds (/autoplant, disabled by default)",
+        false,
+    ),
+    (
+        FEATURE_WAKEUP,
+        "Wake-up slowness effect on first join of the day (/wakeup, disabled by default)",
         false,
     ),
 ];

@@ -10,7 +10,7 @@
 
 **RPumpkin** is a unified solution to add Minecraft RolePlay features to a [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) server.
 
-It is a Pumpkin plugin (WebAssembly, written in Rust) that bundles the essential RolePlay building blocks: persistent character sheets, formatted RP chat, RolePlay action commands, configurable plant growth delays, and automatic planting of dropped seeds.
+It is a Pumpkin plugin (WebAssembly, written in Rust) that bundles the essential RolePlay building blocks: persistent character sheets, formatted RP chat, RolePlay action commands, configurable plant growth delays, automatic planting of dropped seeds, and a wake-up effect on first join of the day.
 
 ## Features
 
@@ -289,6 +289,40 @@ Admin commands (permission `rpumpkin:command.autoplant`, operators by default):
 - `/autoplant seed soil add|remove <item> <soil>` — manage the soils of a seed rule (persisted)
 - `/autoplant reload` — reload `autoplant.json` from disk
 
+### Wake-up effect (`wakeup`)
+
+**Status: disabled by default.** Port of the Skript "wakeup.sk" script: on their **first join of each day**, a player wakes up groggy — lowered walk speed, Slowness without particles, sprint blocked, title/subtitle and sounds — for a configurable real-time duration (3 minutes by default).
+
+Two gates must be open for the feature to activate:
+1. `"wakeup": true` in `config.json` (feature toggle, default `false`),
+2. `"enabled": true` in `plugins/data/rpumpkin/wakeup.json` (default `false`).
+
+```json
+{
+  "enabled": true,
+  "duration-seconds": 180,
+  "walk-speed": 0.14,
+  "normal-walk-speed": 0.2,
+  "slowness-amplifier": 0,
+  "block-sprint": true
+}
+```
+
+Fields:
+- `enabled` — master switch for the feature file (default `false`)
+- `duration-seconds` — effect duration in seconds (default `180` = 3 minutes, clamped to 1 s - 24 h)
+- `walk-speed` — walk speed while the effect is active (default `0.14` = vanilla 0.2 x 0.7, as in the script)
+- `normal-walk-speed` — walk speed restored when the effect ends or the player leaves (default `0.2`)
+- `slowness-amplifier` — Slowness amplifier, `0` = Slowness I (default `0`, as in the script)
+- `block-sprint` — `true` (default) cancels sprint starts while the effect is active, with a reminder message
+
+**Behaviour:** the effect starts on `PlayerJoinEvent` when the player's last wake-up day is not the current UTC day: walk speed lowered, Slowness applied, title ("You wake up..." / subtitle), bell sound and chat message. While active, `PlayerToggleSprintEvent` is **cancelled** when the player tries to start sprinting (they never actually sprint). A delayed task ends the effect after `duration-seconds`: walk speed restored, Slowness removed, chat message and level-up sound. On `PlayerLeaveEvent` with the effect active, the end task is cancelled and walk speed / Slowness are restored immediately — rejoining the same day does not reapply the effect.
+
+Last wake-up days are persisted in `plugins/data/rpumpkin/wakeup_data.json` (`{last-day: {<uuid>: <utc-day-number>}}`) and reloaded on startup — they survive restarts, unlike Skript's volatile memory. The day is computed in UTC.
+
+Admin command (permission `rpumpkin:command.wakeup`, operators by default):
+- `/wakeup reload` — reload `wakeup.json` from disk
+
 ## Feature configuration
 
 Each plugin feature (not the plugin itself) can be enabled or disabled via `plugins/data/rpumpkin/config.json`, automatically created with default values on first startup:
@@ -305,7 +339,8 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
     "alias": true,
     "falling_blocks": false,
     "growth_delay": false,
-    "autoplant": false
+    "autoplant": false,
+    "wakeup": false
   }
 }
 ```
@@ -322,6 +357,7 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
 | `falling_blocks` | Experimental falling block physics (`falling_blocks.json`, `/fallingblocks`) — **disabled by default** |
 | `growth_delay` | Realistic plant growth delays (`growth_delay.json`, `/growthdelay`) — **disabled by default** |
 | `autoplant` | Automatic planting of dropped seeds (`autoplant.json`, `/autoplant`) — **disabled by default** |
+| `wakeup` | Wake-up slowness effect on first join of the day (`wakeup.json`, `/wakeup`) — **disabled by default** |
 
 **All commands and event handlers are registered at startup regardless of configuration.** Each handler checks the feature toggle at runtime: a disabled feature's commands respond with an error message and its event handlers are no-ops. This means **configuration changes take effect immediately, without a server restart**.
 
@@ -484,6 +520,7 @@ Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` fo
     ├── lib.rs                  # plugin entry point, commands & event handlers
     ├── aliases.rs              # command aliases module (aliases.json, /alias)
     ├── autoplant.rs            # automatic planting of dropped seeds (autoplant.json, /autoplant)
+    ├── wakeup.rs               # wake-up effect module (wakeup.json, wakeup_data.json, /wakeup)
     ├── books.rs                # configurable books module (written_book_content encoding)
     ├── config.rs               # feature configuration module (config.json)
     ├── falling_blocks.rs       # experimental falling block physics (falling_blocks.json, /fallingblocks)

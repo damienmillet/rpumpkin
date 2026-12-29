@@ -122,6 +122,15 @@
         "fr-FR": "Gérer la plantation automatique des graines lâchées — opérateurs uniquement"
       },
       "display_order": 12
+    },
+    {
+      "name": "wakeup",
+      "permission": "rpumpkin:command.wakeup",
+      "description": {
+        "en-US": "Manage the wake-up effect (first join of the day) — operators only",
+        "fr-FR": "Gérer l'effet de réveil (première connexion du jour) — opérateurs uniquement"
+      },
+      "display_order": 13
     }
   ]
 }

@@ -151,5 +151,13 @@
   "autoplant.soil_removed": "&a[autoplant] Soil &f%s &aremoved from seed &f%s&a.",
   "autoplant.soil_already_present": "&e[autoplant] Soil &f%s &eis already in seed &f%s&e.",
   "autoplant.soil_not_present": "&e[autoplant] Soil &f%s &eis not in seed &f%s&e.",
-  "usage.autoplant_seed_add": "&cUsage: /autoplant seed add <item> <block> <soil>"
+  "usage.autoplant_seed_add": "&cUsage: /autoplant seed add <item> <block> <soil>",
+  "wakeup.start_title": "&6You wake up...",
+  "wakeup.start_subtitle": "&7your mind is foggy",
+  "wakeup.start_message": "&8[&6Wake Up&8] &7You are slowed down: impossible to sprint for &f%s&7.",
+  "wakeup.sprint_blocked": "&8[&6Wake Up&8] &7Impossible to sprint, your mind is foggy...",
+  "wakeup.end_message": "&8[&6Wake Up&8] &aYour mind clears, you can sprint again.",
+  "wakeup.duration_seconds": "%s seconds",
+  "wakeup.reloaded": "&a[wakeup] Configuration reloaded. Feature is enabled.",
+  "wakeup.reloaded_disabled": "&e[wakeup] Configuration reloaded. Feature is disabled in wakeup.json."
 }

@@ -8,8 +8,10 @@
 //! block physics (/fallingblocks, disabled by default),
 //! configurable plant growth delays (/growthdelay, disabled by
 //! default), automatic planting of dropped seeds
-//! (/autoplant, disabled by default) and a wake-up slowness
-//! effect on first join of the day (/wakeup, disabled by default).
+//! (/autoplant, disabled by default), a wake-up slowness
+//! effect on first join of the day (/wakeup, disabled by
+//! default) and Zeus storm RP sanctions (/storm, disabled by
+//! default).
 
 pub mod aliases;
 pub mod autoplant;
@@ -20,6 +22,7 @@ pub mod growth_delay;
 pub mod i18n;
 pub mod sightline;
 pub mod skins;
+pub mod storm;
 pub mod wakeup;
 
 use std::collections::HashMap;
@@ -76,6 +79,10 @@ struct State {
     wakeup_last_day: HashMap<String, u64>,
     /// Active wake-up effects: player UUID -> scheduled end-task id.
     wakeup_active: HashMap<String, u32>,
+    /// Settings for the "storm" feature (`storm.json`).
+    storm: storm::Settings,
+    /// Storm targets keyed by player name.
+    storm_targets: HashMap<String, storm::StormTarget>,
     /// Tracked plantings keyed by (world name, x, y, z).
     plantings: HashMap<growth_delay::PlantingKey, growth_delay::Planting>,
     /// Queue of positions pending falling-block conversion.
@@ -103,6 +110,8 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
             wakeup: wakeup::Settings::default(),
             wakeup_last_day: HashMap::new(),
             wakeup_active: HashMap::new(),
+            storm: storm::Settings::default(),
+            storm_targets: HashMap::new(),
             plantings: HashMap::new(),
             falling_queue: std::collections::VecDeque::new(),
             falling_queued: std::collections::HashSet::new(),
@@ -208,7 +217,7 @@ fn rp_display_name(player_name: &str) -> String {
     }
 }
 
-fn arg_string(args: &ConsumedArgs, key: &str) -> String {
+pub fn arg_string(args: &ConsumedArgs, key: &str) -> String {
     match args.get_value(key) {
         Arg::Simple(s) | Arg::Msg(s) => s,
         _ => String::new(),
@@ -254,7 +263,7 @@ fn pseudo_random(min: u32, max: u32) -> u32 {
 }
 
 /// Broadcasts a translated message to all players, each in their own locale.
-fn broadcast_message(server: &Server, key: &str, args: &[&str]) {
+pub fn broadcast_message(server: &Server, key: &str, args: &[&str]) {
     for player in server.get_all_players() {
         let component = i18n::msg_player(key, &player, args);
         player.send_system_message(component, false);
@@ -807,6 +816,8 @@ impl Plugin for RPumpkin {
         let autoplant_path = format!("{}/autoplant.json", data_folder);
         let wakeup_path = format!("{}/wakeup.json", data_folder);
         let wakeup_data_path = format!("{}/wakeup_data.json", data_folder);
+        let storm_path = format!("{}/storm.json", data_folder);
+        let storm_data_path = format!("{}/storm_data.json", data_folder);
 
         let sightline_settings = sightline::Settings::load(&sightline_path);
         let falling_settings = falling_blocks::Settings::load(&falling_blocks_path);
@@ -816,6 +827,8 @@ impl Plugin for RPumpkin {
         let autoplant_settings = autoplant::Settings::load(&autoplant_path);
         let wakeup_settings = wakeup::Settings::load(&wakeup_path);
         let wakeup_last_day = wakeup::load_last_day(&wakeup_data_path);
+        let storm_settings = storm::Settings::load(&storm_path);
+        let storm_targets = storm::load_targets(&storm_data_path);
 
         with_state(|s| {
             s.data_folder = data_folder;
@@ -829,6 +842,8 @@ impl Plugin for RPumpkin {
             s.autoplant = autoplant_settings;
             s.wakeup = wakeup_settings;
             s.wakeup_last_day = wakeup_last_day;
+            s.storm = storm_settings;
+            s.storm_targets = storm_targets;
         });
         load_sheets();
 
@@ -1082,12 +1097,27 @@ impl Plugin for RPumpkin {
             )
             .await;
 
+        // --- Storm ---
+        context.register_permission(&Permission {
+            node: "rpumpkin:command.storm".into(),
+            description: "Manage Zeus storm RP sanctions (/storm)".into(),
+            default: PermissionDefault::Op(PermissionLevel::Four),
+            children: vec![],
+        })?;
+        context.register_event_handler(storm::TickHandler, EventPriority::Normal, true);
+        context.register_event_handler(storm::JoinHandler, EventPriority::Normal, true);
+        context.register_event_handler(storm::LeaveHandler, EventPriority::Normal, true);
+        context
+            .register_command(storm::admin_command(), "rpumpkin:command.storm".to_string())
+            .await;
+
         Ok(())
     }
 
     async fn on_unload(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         save_sheets()?;
         growth_delay::save_current_plantings()?;
+        storm::save_current_targets()?;
         for player in context.get_server().get_all_players() {
             if let Some(java) = player.as_java() {
                 java.reset_scoreboard();

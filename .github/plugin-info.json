@@ -131,6 +131,15 @@
         "fr-FR": "Gérer l'effet de réveil (première connexion du jour) — opérateurs uniquement"
       },
       "display_order": 13
+    },
+    {
+      "name": "storm",
+      "permission": "rpumpkin:command.storm",
+      "description": {
+        "en-US": "Manage Zeus storm RP sanctions — operators only",
+        "fr-FR": "Gérer les sanctions RP de l'orage de Zeus — opérateurs uniquement"
+      },
+      "display_order": 14
     }
   ]
 }

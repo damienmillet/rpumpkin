@@ -18,6 +18,7 @@ pub const FEATURE_FALLING_BLOCKS: &str = "falling_blocks";
 pub const FEATURE_GROWTH_DELAY: &str = "growth_delay";
 pub const FEATURE_AUTOPLANT: &str = "autoplant";
 pub const FEATURE_WAKEUP: &str = "wakeup";
+pub const FEATURE_STORM: &str = "storm";
 
 /// Default values: (id, description, enabled).
 pub const FEATURES: &[(&str, &str, bool)] = &[
@@ -66,6 +67,11 @@ pub const FEATURES: &[(&str, &str, bool)] = &[
     (
         FEATURE_WAKEUP,
         "Wake-up slowness effect on first join of the day (/wakeup, disabled by default)",
+        false,
+    ),
+    (
+        FEATURE_STORM,
+        "Zeus storm RP sanction (/storm, disabled by default)",
         false,
     ),
 ];

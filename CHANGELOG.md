@@ -5,6 +5,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.6.0](https://github.com/damienmillet/rpumpkin/compare/v0.5.0...v0.6.0) (2026-12-29)
+
+
+### Features
+
+* add autoplant feature for dropped seeds (autoplant) ([#101](https://github.com/damienmillet/rpumpkin/issues/101)) ([8011e85](https://github.com/damienmillet/rpumpkin/commit/8011e8521612fcd5352b19e18a78c52f3d862fac))
+* add wake-up effect on first join of the day (wakeup) ([#97](https://github.com/damienmillet/rpumpkin/issues/97)) ([9c01749](https://github.com/damienmillet/rpumpkin/commit/9c01749310bf3888c046485100dad2df3a82e057))
+* add Zeus storm RP sanction (storm) — port of the orage Skript script ([#100](https://github.com/damienmillet/rpumpkin/issues/100)) ([4c17c15](https://github.com/damienmillet/rpumpkin/commit/4c17c157acc6b72f5ba5047bacd73d67d019eec0)), refs [#99](https://github.com/damienmillet/rpumpkin/issues/99)
+
 ## [0.5.0](https://github.com/damienmillet/rpumpkin/compare/v0.4.0...v0.5.0) (2026-12-29)
 
 

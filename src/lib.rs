@@ -4,13 +4,16 @@
 //! RolePlay commands (/roll, /me, /do, /hrp, /sheet), job outfits
 //! with player head preservation (/job), nametags visible only
 //! with line of sight (/sightline), configurable command
-//! aliases (/alias, aliases.json) and experimental falling
-//! block physics (/fallingblocks, disabled by default).
+//! aliases (/alias, aliases.json), experimental falling
+//! block physics (/fallingblocks, disabled by default) and
+//! configurable plant growth delays (/growthdelay, disabled by
+//! default).
 
 pub mod aliases;
 pub mod books;
 pub mod config;
 pub mod falling_blocks;
+pub mod growth_delay;
 pub mod i18n;
 pub mod sightline;
 pub mod skins;
@@ -59,6 +62,10 @@ struct State {
     aliases: std::collections::BTreeMap<String, String>,
     /// Settings for the "falling_blocks" feature (`falling_blocks.json`).
     falling_blocks: falling_blocks::Settings,
+    /// Settings for the "growth_delay" feature (`growth_delay.json`).
+    growth_delay: growth_delay::Settings,
+    /// Tracked plantings keyed by (world name, x, y, z).
+    plantings: HashMap<growth_delay::PlantingKey, growth_delay::Planting>,
     /// Queue of positions pending falling-block conversion.
     falling_queue: std::collections::VecDeque<falling_blocks::PendingFall>,
     /// Deduplication set for queued positions: (world_name, x, y, z).
@@ -79,6 +86,8 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
             sightline: sightline::Settings::default(),
             aliases: std::collections::BTreeMap::new(),
             falling_blocks: falling_blocks::Settings::default(),
+            growth_delay: growth_delay::Settings::default(),
+            plantings: HashMap::new(),
             falling_queue: std::collections::VecDeque::new(),
             falling_queued: std::collections::HashSet::new(),
         });
@@ -610,6 +619,8 @@ impl Plugin for RPumpkin {
         let loaded_aliases = aliases::load_aliases(&data_folder);
         let sightline_path = format!("{}/sightline.json", data_folder);
         let falling_blocks_path = format!("{}/falling_blocks.json", data_folder);
+        let growth_delay_path = format!("{}/growth_delay.json", data_folder);
+        let growth_delay_data_path = format!("{}/growth_delay_data.json", data_folder);
         with_state(|s| {
             s.data_folder = data_folder;
             s.plugin_config = plugin_config;
@@ -837,11 +848,50 @@ impl Plugin for RPumpkin {
                 .await;
         }
 
+        if with_config(|c| c.enabled(config::FEATURE_GROWTH_DELAY)) {
+            let growth_settings = growth_delay::Settings::load(&growth_delay_path);
+            let plantings = growth_delay::load_plantings(&growth_delay_data_path);
+            growth_delay::warn_unknown_blocks(&growth_settings);
+            with_state(|s| {
+                s.growth_delay = growth_settings;
+                s.plantings = plantings;
+            });
+
+            context.register_permission(&Permission {
+                node: "rpumpkin:command.growthdelay".into(),
+                description: "Manage plant growth delays (/growthdelay)".into(),
+                default: PermissionDefault::Op(PermissionLevel::Four),
+                children: vec![],
+            })?;
+            context.register_event_handler(growth_delay::PlaceHandler, EventPriority::Normal, true);
+            context.register_event_handler(growth_delay::BreakHandler, EventPriority::Normal, true);
+            context.register_event_handler(growth_delay::GrowHandler, EventPriority::Normal, true);
+            context.register_event_handler(
+                growth_delay::FertilizeHandler,
+                EventPriority::Normal,
+                true,
+            );
+            context.register_event_handler(
+                growth_delay::StructureGrowHandler,
+                EventPriority::Normal,
+                true,
+            );
+            context
+                .register_command(
+                    growth_delay::admin_command(),
+                    "rpumpkin:command.growthdelay".to_string(),
+                )
+                .await;
+        }
+
         Ok(())
     }
 
     async fn on_unload(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         save_sheets()?;
+        if with_config(|c| c.enabled(config::FEATURE_GROWTH_DELAY)) {
+            growth_delay::save_current_plantings()?;
+        }
         if with_config(|c| c.enabled(config::FEATURE_SIGHTLINE)) {
             for player in context.get_server().get_all_players() {
                 if let Some(java) = player.as_java() {

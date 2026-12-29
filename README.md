@@ -10,7 +10,7 @@
 
 **RPumpkin** is a unified solution to add Minecraft RolePlay features to a [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) server.
 
-It is a Pumpkin plugin (WebAssembly, written in Rust) that bundles the essential RolePlay building blocks: persistent character sheets, formatted RP chat, and RolePlay action commands.
+It is a Pumpkin plugin (WebAssembly, written in Rust) that bundles the essential RolePlay building blocks: persistent character sheets, formatted RP chat, RolePlay action commands, and configurable plant growth delays.
 
 ## Features
 
@@ -179,6 +179,45 @@ This enables **overhangs** without bridling creativity: place a beam of upside-d
 Admin command (permission `rpumpkin:command.fallingblocks`, operators by default):
 - `/fallingblocks reload` — reload `falling_blocks.json` from disk
 
+### Realistic plant growth delays (`growth_delay`)
+
+**Status: disabled by default.** Port of the Skript "pousse-arbres" script: a player-placed plant listed in the configuration cannot grow until a real-time delay has elapsed since planting (e.g. no tree grows during a 72 h RP event when the delay is 4 days).
+
+Two gates must be open for the feature to activate:
+1. `"growth_delay": true` in `config.json` (feature toggle, default `false`),
+2. `"enabled": true` in `plugins/data/rpumpkin/growth_delay.json` (default `false`).
+
+```json
+{
+  "enabled": true,
+  "untracked": "allow",
+  "rules": [
+    { "id": "trees", "blocks": ["minecraft:oak_sapling", "..."], "delay": "4d", "bone_meal": false },
+    { "id": "crops", "blocks": ["minecraft:wheat", "..."], "delay": "1d", "bone_meal": false },
+    { "id": "other_plants", "blocks": ["minecraft:sugar_cane", "..."], "delay": "1d", "bone_meal": false }
+  ]
+}
+```
+
+Fields:
+- `enabled` — master switch for the feature file (default `false`)
+- `untracked` — `"allow"` (default) leaves unlisted blocks (natural generation...) on vanilla behavior; `"block"` cancels their growth server-wide — use with care
+- `rules[].id` — unique rule id (used in logs)
+- `rules[].blocks` — tracked block IDs (`minecraft:` prefix optional); extensible by hand, no recompile
+- `rules[].delay` — readable duration (`s`, `min`, `h`, `d`, combinable like `"1d12h"`; bare number = seconds), parsed to seconds; `"0s"` = inert rule
+- `rules[].bone_meal` — `false` (default): bone meal is subject to the same delay (blocked until it elapsed, then allowed); `true`: bone meal stays vanilla instant and bypasses the delay
+
+**Behaviour:** the delay runs **from planting** in real time (wall clock), for all plants including incremental ones (crops...): growth is blocked until the delay elapsed, then vanilla growth resumes freely. Plantings are persisted in `plugins/data/rpumpkin/growth_delay_data.json` (`{world, x, y, z, block, planted_at}`) and reloaded on startup — they survive restarts, unlike Skript's volatile memory. Broken plants are untracked; a plant consumed by growth (sapling -> tree) is untracked too.
+
+**Enforcement** (Pumpkin `0.3.1+26.4.1-26.70`): `StructureGrowEvent` (saplings -> trees, mangrove propagule, giant mushrooms; covers random tick AND bone meal — the event carries no world, so the plugin resolves the tracked planting by position, checking each candidate world's block state), `BlockGrowEvent` (crop random-tick growth: wheat, carrots, potatoes, beetroots, torchflower), `BlockFertilizeEvent` (bone meal for every plant; cancelling also prevents bone meal consumption).
+
+**Known limits:**
+- Random-tick growth of sugar cane, cactus, bamboo, kelp, cocoa, vines, nether wart, sweet berry bushes and melon/pumpkin stems emits no event in this Pumpkin version: only their bone meal growth can be delayed. Listed blocks without a known random-tick event log a warning at load/reload. Covering their random ticks requires an upstream Pumpkin-MC/Pumpkin PR.
+- The sapling stage 0 -> 1 transition does not fire `StructureGrowEvent` (cosmetic only).
+
+Admin command (permission `rpumpkin:command.growthdelay`, operators by default):
+- `/growthdelay reload` — reload `growth_delay.json` from disk
+
 ## Feature configuration
 
 Each plugin feature (not the plugin itself) can be enabled or disabled via `plugins/data/rpumpkin/config.json`, automatically created with default values on first startup:
@@ -193,7 +232,8 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
     "books": true,
     "sightline": true,
     "alias": true,
-    "falling_blocks": false
+    "falling_blocks": false,
+    "growth_delay": false
   }
 }
 ```
@@ -208,6 +248,7 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
 | `sightline` | Nametags visible only with line of sight (`/sightline`) |
 | `alias` | Configurable command aliases (`aliases.json`, `/alias`) |
 | `falling_blocks` | Experimental falling block physics (`falling_blocks.json`, `/fallingblocks`) — **disabled by default** |
+| `growth_delay` | Realistic plant growth delays (`growth_delay.json`, `/growthdelay`) — **disabled by default** |
 
 A disabled feature registers neither its commands, nor its permissions, nor its handlers — it is completely absent from the server until re-enabled (persisted data such as `sheets.json` is kept). The configuration is read when the plugin starts.
 
@@ -234,6 +275,7 @@ Translation keys are namespaced as `rpumpkin:<category>.<name>` (e.g. `rpumpkin:
 | `rpumpkin:command.alias` | Use command aliases | Allowed |
 | `rpumpkin:command.alias.admin` | Manage command aliases (`/alias`) | Operators |
 | `rpumpkin:command.fallingblocks` | Manage falling block physics (`/fallingblocks`) | Operators |
+| `rpumpkin:command.growthdelay` | Manage plant growth delays (`/growthdelay`) | Operators |
 
 The plugin also requests permissions to access its data folder (`fs.read.data`, `fs.write.data`).
 
@@ -361,6 +403,7 @@ Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` fo
     ├── books.rs                # configurable books module (written_book_content encoding)
     ├── config.rs               # feature configuration module (config.json)
     ├── falling_blocks.rs       # experimental falling block physics (falling_blocks.json, /fallingblocks)
+    ├── growth_delay.rs         # configurable plant growth delays (growth_delay.json, growth_delay_data.json, /growthdelay)
     ├── i18n.rs                 # internationalization module (native Pumpkin i18n API)
     ├── sightline.rs            # nametag line-of-sight module (per-player scoreboard teams)
     └── skins/

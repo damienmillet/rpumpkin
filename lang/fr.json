@@ -58,5 +58,7 @@
   "chat.rp_format": "&f[RP] &7%s &f: %s",
   "chat.me_format": "&7* %s %s &7*",
   "chat.do_format": "&7&o[RP] &f%s &7&o: %s",
-  "chat.hrp_format": "&8&o[HRP] &7%s : &8%s"
+  "chat.hrp_format": "&8&o[HRP] &7%s : &8%s",
+  "growthdelay.reloaded": "&a[growthdelay] Configuration rechargée (%s règles). Fonctionnalité activée.",
+  "growthdelay.reloaded_disabled": "&e[growthdelay] Configuration rechargée (%s règles). Fonctionnalité désactivée dans growth_delay.json."
 }

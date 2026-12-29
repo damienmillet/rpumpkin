@@ -814,7 +814,7 @@ impl CommandHandler for GetHandler {
         let settings = crate::with_state(|s| s.sightline.clone());
         let locale = i18n::locale_of_sender(&sender);
         let header = i18n::tr("sightline.get_header", locale, &[]);
-        let lines = vec![
+        let lines = [
             header,
             i18n::tr(
                 "sightline.get.check_interval",

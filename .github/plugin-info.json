@@ -104,6 +104,15 @@
         "fr-FR": "Gérer la physique expérimentale des blocs tombants — opérateurs uniquement"
       },
       "display_order": 10
+    },
+    {
+      "name": "growthdelay",
+      "permission": "rpumpkin:command.growthdelay",
+      "description": {
+        "en-US": "Manage plant growth delays — operators only",
+        "fr-FR": "Gérer les délais de croissance des plantes — opérateurs uniquement"
+      },
+      "display_order": 11
     }
   ]
 }

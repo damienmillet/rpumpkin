@@ -296,10 +296,10 @@ On a `v*` tag, or via `workflow_dispatch` with `version` / `tag_name` / `track` 
 4. detects whether Ed25519 signing is configured (`PLUGIN_SIGNING_KEY` secret + `PLUGIN_SIGNING_PUBLIC_KEY` variable),
 5. generates Market listing metadata from `.github/plugin-info.json` and `README.md` using the `generate-market-metadata` companion action (localized descriptions, commands, README links pinned to the release tag),
 6. if signing is enabled: signs the WASM in place with `sign-pumpkin-plugin`, then verifies the signature and produces a cleaned Market component with `verify-pumpkin-plugin` (the GitHub release keeps the signed artifact; the Market receives the clean component for dynamic signing),
-7. detects optional media files (`market/icon.png`, `market/screenshots/*`),
+7. detects optional media files (`market/icon.png`, `market/screenshots/*`) and re-uploads them only when `market/` changed since the previous release tag (Market screenshots are append-only, so uploading them on every release would create duplicates),
 8. extracts release notes from `CHANGELOG.md`,
 9. updates the GitHub release created by Release Please — or creates it for a manual tag — with the name **`<version_pumpkin>_<version_rpumpkin>`** (e.g. `0.3.1+26.4.1-26.70_0.1.0`), the WASM attached and the matching `CHANGELOG.md` section as release notes (`prerelease` for alpha/beta tracks, `make_latest` for stable),
-10. publishes to the Pumpkin Market with the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action (pinned to `v1.1.0`): full listing metadata (display name, category `Other`, keywords, source link, localized descriptions, commands), optional icon and screenshots, release notes from `CHANGELOG.md`, and signature verification when enabled. The track is derived from the tag suffix (`stable` by default), and the upload is skipped when the listing already has the version (idempotent — safe to retry). The listing is resolved by `vars.PUMPKIN_MARKET_PLUGIN_ID`, falling back to the ID `157`. A `dry-run` dispatch input validates everything without writing to the Market.
+10. publishes to the Pumpkin Market with the [pumpkinmc-market-action](https://github.com/damienmillet/pumpkinmc-market-action) GitHub Action (pinned to `v1.1.0`): full listing metadata (display name, category `Other`, keywords, source link, localized descriptions, commands), icon and screenshots only when `market/` changed since the previous tag, release notes from `CHANGELOG.md`, and signature verification when enabled. The track is derived from the tag suffix (`stable` by default), and the upload is skipped when the listing already has the version (idempotent — safe to retry). The listing is resolved by `vars.PUMPKIN_MARKET_PLUGIN_ID`, falling back to the ID `157`. A `dry-run` dispatch input validates everything without writing to the Market.
 
 ### Publishing to the Pumpkin Market
 
@@ -312,7 +312,7 @@ Prerequisites (first time only):
 5. Optionally set the `PUMPKIN_MARKET_PLUGIN_ID` variable to the listing ID (defaults to `157`).
 6. **Optional — Ed25519 signature**: generate a signing key pair, add the 64-hex-character private seed as the `PLUGIN_SIGNING_KEY` secret and the derived public key as the `PLUGIN_SIGNING_PUBLIC_KEY` variable. Set `PLUGIN_DEVELOPER_NAME` to the name embedded in signed metadata. When both are present, the WASM is signed before the GitHub release and the signature is verified before Market publication.
 7. **Optional — listing icon**: place a PNG at `market/icon.png` (sent as `preview_image` with the metadata update).
-8. **Optional — screenshots**: place PNG/JPG/WebP/GIF images in `market/screenshots/` (added to the listing; existing screenshots are never removed).
+8. **Optional — screenshots**: place PNG/JPG/WebP/GIF images in `market/screenshots/`. They are uploaded on the next release only if `market/` changed since the previous tag — the Market API only appends screenshots and cannot list or remove existing ones, so re-uploading unchanged files on every release would create duplicates.
 
 Listing metadata (name, descriptions en-US/fr-FR, commands with permissions) is maintained in `.github/plugin-info.json` and combined with `README.md` at release time by the `generate-market-metadata` action. The short description shown on the Market listing comes from `market/description.md`.
 
@@ -344,8 +344,8 @@ Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` fo
 │   └── workflows/              # ci.yml, release-please.yml, release.yml
 ├── market/
 │   ├── description.md          # Pumpkin Market short description (published on release)
-│   ├── icon.png                # optional listing icon (published on release when present)
-│   └── screenshots/            # optional listing screenshots (published on release when present)
+│   ├── icon.png                # optional listing icon (published on release when changed)
+│   └── screenshots/            # optional listing screenshots (published on release when changed)
 ├── skins/
 │   ├── gen_skins.py            # outfit generator (64x64 PNG, transparent head)
 │   ├── metier_fermier.png.b64  # generated outfits, base64-encoded

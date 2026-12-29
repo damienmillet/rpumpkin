@@ -174,29 +174,42 @@ jobs:
       - name: Détecter les médias Market (icône, screenshots)
         id: media
         run: |
-          if [ -f market/icon.png ]; then
-            echo "icon-file=market/icon.png" >> "$GITHUB_OUTPUT"
-            echo "Icône détectée : market/icon.png"
-          else
-            echo "icon-file=" >> "$GITHUB_OUTPUT"
-            echo "::notice::Aucune icône trouvée (market/icon.png). Pour l'ajouter, placez un PNG à ce chemin."
+          CURRENT_TAG="${{ steps.meta.outputs.tag_name }}"
+          PREV_TAG=$(git describe --tags --exclude="$CURRENT_TAG" --abbrev=0 2>/dev/null || true)
+          MEDIA_CHANGED=true
+          if [ -n "$PREV_TAG" ] && git diff --quiet "$PREV_TAG" HEAD -- market/; then
+            MEDIA_CHANGED=false
           fi
-          if [ -d market/screenshots ]; then
-            SCREENSHOTS=$(find market/screenshots -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.webp' -o -name '*.gif' \) | sort)
-            if [ -n "$SCREENSHOTS" ]; then
-              {
-                echo "screenshots<<SCREENSHOTS_EOF"
-                echo "$SCREENSHOTS"
-                echo "SCREENSHOTS_EOF"
-              } >> "$GITHUB_OUTPUT"
-              echo "Screenshots détectés : $(echo "$SCREENSHOTS" | wc -l) fichier(s)"
+          echo "media-changed=$MEDIA_CHANGED" >> "$GITHUB_OUTPUT"
+          if [ "$MEDIA_CHANGED" = "false" ]; then
+            echo "icon-file=" >> "$GITHUB_OUTPUT"
+            echo "screenshots=" >> "$GITHUB_OUTPUT"
+            echo "::notice::Médias Market inchangés depuis $PREV_TAG — aucun ré-upload (évite les doublons de screenshots, l'API Market ne permet que l'ajout)."
+          else
+            if [ -f market/icon.png ]; then
+              echo "icon-file=market/icon.png" >> "$GITHUB_OUTPUT"
+              echo "Icône détectée : market/icon.png"
+            else
+              echo "icon-file=" >> "$GITHUB_OUTPUT"
+              echo "::notice::Aucune icône trouvée (market/icon.png). Pour l'ajouter, placez un PNG à ce chemin."
+            fi
+            if [ -d market/screenshots ]; then
+              SCREENSHOTS=$(find market/screenshots -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.webp' -o -name '*.gif' \) | sort)
+              if [ -n "$SCREENSHOTS" ]; then
+                {
+                  echo "screenshots<<SCREENSHOTS_EOF"
+                  echo "$SCREENSHOTS"
+                  echo "SCREENSHOTS_EOF"
+                } >> "$GITHUB_OUTPUT"
+                echo "Screenshots détectés : $(echo "$SCREENSHOTS" | wc -l) fichier(s)"
+              else
+                echo "screenshots=" >> "$GITHUB_OUTPUT"
+                echo "::notice::Aucun screenshot trouvé dans market/screenshots/."
+              fi
             else
               echo "screenshots=" >> "$GITHUB_OUTPUT"
-              echo "::notice::Aucun screenshot trouvé dans market/screenshots/."
+              echo "::notice::Dossier market/screenshots/ absent. Pour ajouter des screenshots, créez-le avec des images PNG/JPG/WebP/GIF."
             fi
-          else
-            echo "screenshots=" >> "$GITHUB_OUTPUT"
-            echo "::notice::Dossier market/screenshots/ absent. Pour ajouter des screenshots, créez-le avec des images PNG/JPG/WebP/GIF."
           fi
 
       - name: Extraire les notes de release depuis CHANGELOG.md
@@ -269,6 +282,7 @@ jobs:
           METADATA_COMMAND_COUNT: ${{ steps.metadata.outputs.command-count }}
           METADATA_LOCALE_COUNT: ${{ steps.metadata.outputs.locale-count }}
           MEDIA_ICON_FILE: ${{ steps.media.outputs.icon-file }}
+          MEDIA_CHANGED: ${{ steps.media.outputs.media-changed }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}
         run: |
           {
@@ -288,6 +302,7 @@ jobs:
             echo "- WASM Market : $(stat -c%s "$MARKET_WASM_FILE") octets"
             echo "- Métadonnées : $METADATA_COMMAND_COUNT commandes, $METADATA_LOCALE_COUNT locales"
             echo "- Icône : ${MEDIA_ICON_FILE:-aucune}"
+            echo "- Médias modifiés depuis le tag précédent : $MEDIA_CHANGED"
             echo "- Dry-run : $DRY_RUN"
             echo "- Market : $MARKET_STATUS (version publiée : $MARKET_PUBLISHED_VERSION)"
             if [ -n "$MARKET_LISTING_ID" ]; then

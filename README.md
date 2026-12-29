@@ -128,7 +128,7 @@ Linux-style command aliases, stored in a server-side config file: `plugins/data/
 
 Each key becomes an in-game command `/<key>`. Any arguments typed after the alias are appended to the target command: `/home extra` runs `tp @s 0 64 0 extra`. The target runs through the server command dispatcher **as the original sender**, so the target command's own permissions still apply (no privilege escalation). Recursive aliases are capped at 16 levels.
 
-Alias commands are registered when the plugin loads, so a **new name** added to the file becomes usable after a server restart; the target of an **existing** alias is looked up on every execution, so editing it (or `/alias reload`) takes effect immediately. Names are lowercased and cannot contain spaces, a leading `/`, or collide with the plugin's own commands (`sheet`, `roll`, `me`, `do`, `hrp`, `rp`, `job`, `book`, `sightline`, `alias`, `fallingblocks`, `growthdelay`, `autoplant`, `rpumpkin`).
+Alias commands are registered when the plugin loads, so a **new name** added to the file becomes usable after a server restart; the target of an **existing** alias is looked up on every execution, so editing it (or `/alias reload`) takes effect immediately. Names are lowercased and cannot contain spaces, a leading `/`, or collide with the plugin's own commands (`sheet`, `roll`, `me`, `do`, `hrp`, `rp`, `job`, `book`, `sightline`, `alias`, `fallingblocks`, `growthdelay`, `autoplant`, `wakeup`, `storm`, `rpumpkin`).
 
 Admin commands (permission `rpumpkin:command.alias.admin`, operators by default):
 - `/alias` or `/alias list` — list aliases and their targets
@@ -323,6 +323,44 @@ Last wake-up days are persisted in `plugins/data/rpumpkin/wakeup_data.json` (`{l
 Admin command (permission `rpumpkin:command.wakeup`, operators by default):
 - `/wakeup reload` — reload `wakeup.json` from disk
 
+
+### Zeus storm RP sanction (`storm`)
+
+**Status: disabled by default.** Port of the Skript "orage" script: an admin marks a player as a storm target, and the next time that player stands outdoors (sky visible above them), Zeus strikes them with lightning.
+
+Two gates must be open for the feature to activate:
+1. `"storm": true` in `config.json` (feature toggle, default `false`),
+2. `"enabled": true` in `plugins/data/rpumpkin/storm.json` (default `false`).
+
+```json
+{
+  "enabled": false,
+  "check-interval-ticks": 60,
+  "join-delay-ticks": 60,
+  "ban-damage": 6.0,
+  "warn-damage": 3.0
+}
+```
+
+Fields:
+- `enabled` — master switch for the feature file (default `false`)
+- `check-interval-ticks` — tick interval between storm checks (default `60`, 3 seconds)
+- `join-delay-ticks` — delay after join before a target can be struck (default `60`, 3 seconds)
+- `ban-damage` — damage dealt by a "ban" strike (default `6.0`, 3 hearts)
+- `warn-damage` — damage dealt by a "warn" strike (default `3.0`, 1.5 hearts)
+
+**Behaviour:** every `check-interval-ticks`, each online target standing outdoors (highest solid block Y below the player's feet) is struck by lightning:
+- `warn` — reduced damage, warning message, target removed (one-time warning).
+- `ban` — full damage, then the player is banned and kicked with the reason, target removed, and a broadcast is sent.
+
+Targets are persisted in `plugins/data/rpumpkin/storm_data.json` and survive restarts, unlike Skript's volatile variables. Offline targets are struck when they next join and step outdoors (after `join-delay-ticks`). Weather is forced to thunder while at least one target is online, and cleared otherwise.
+
+Admin commands (permission `rpumpkin:command.storm`, operators by default):
+- `/storm add <player> [ban|warn] [reason...]` — add a storm target (default type: `warn`)
+- `/storm remove <player>` — remove a storm target
+- `/storm list` — list all storm targets (online and offline)
+- `/storm reload` — reload `storm.json` from disk
+
 ## Feature configuration
 
 Each plugin feature (not the plugin itself) can be enabled or disabled via `plugins/data/rpumpkin/config.json`, automatically created with default values on first startup:
@@ -340,7 +378,8 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
     "falling_blocks": false,
     "growth_delay": false,
     "autoplant": false,
-    "wakeup": false
+    "wakeup": false,
+    "storm": false
   }
 }
 ```
@@ -358,6 +397,7 @@ Each plugin feature (not the plugin itself) can be enabled or disabled via `plug
 | `growth_delay` | Realistic plant growth delays (`growth_delay.json`, `/growthdelay`) — **disabled by default** |
 | `autoplant` | Automatic planting of dropped seeds (`autoplant.json`, `/autoplant`) — **disabled by default** |
 | `wakeup` | Wake-up slowness effect on first join of the day (`wakeup.json`, `/wakeup`) — **disabled by default** |
+| `storm` | Zeus storm RP sanction (`storm.json`, `/storm`) — **disabled by default** |
 
 **All commands and event handlers are registered at startup regardless of configuration.** Each handler checks the feature toggle at runtime: a disabled feature's commands respond with an error message and its event handlers are no-ops. This means **configuration changes take effect immediately, without a server restart**.
 
@@ -521,6 +561,7 @@ Place the `target/wasm32-wasip3/release/rpumpkin.wasm` file in the `plugins/` fo
     ├── aliases.rs              # command aliases module (aliases.json, /alias)
     ├── autoplant.rs            # automatic planting of dropped seeds (autoplant.json, /autoplant)
     ├── wakeup.rs               # wake-up effect module (wakeup.json, wakeup_data.json, /wakeup)
+    ├── storm.rs                # Zeus storm RP sanction (storm.json, storm_data.json, /storm)
     ├── books.rs                # configurable books module (written_book_content encoding)
     ├── config.rs               # feature configuration module (config.json)
     ├── falling_blocks.rs       # experimental falling block physics (falling_blocks.json, /fallingblocks)

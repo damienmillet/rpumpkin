@@ -5,6 +5,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et la ve
 
 Ce fichier est mis à jour automatiquement par [release-please](https://github.com/googleapis/release-please) (`.github/workflows/release-please.yml`) à chaque release.
 
+## [0.6.1](https://github.com/damienmillet/rpumpkin/compare/v0.6.0...v0.6.1) (2026-12-30)
+
+
+### Documentation
+
+* add multilingual documentation in docs/en and docs/fr ([#104](https://github.com/damienmillet/rpumpkin/issues/104)) ([0f94776](https://github.com/damienmillet/rpumpkin/commit/0f947766fc3cd317db97858a4530d696534b4429))
+
 ## [0.6.0](https://github.com/damienmillet/rpumpkin/compare/v0.5.0...v0.6.0) (2026-12-29)
 
 

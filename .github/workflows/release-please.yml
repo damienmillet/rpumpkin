@@ -54,7 +54,7 @@ jobs:
           RELEASE_PRS: ${{ steps.release.outputs.prs }}
         run: |
           if [ "$HAS_RELEASE_TOKEN" != "true" ]; then
-            echo "::warning::Secret RELEASE_TOKEN is not set: auto-merge falls back to GITHUB_TOKEN, whose events do not trigger any workflow run. The Release PR will stall until it is merged manually. See README (Release PR section)."
+            echo "::warning::Secret RELEASE_TOKEN is not set: auto-merge falls back to GITHUB_TOKEN, whose events do not trigger any workflow run. The Release PR will stall until it is merged manually. See docs/en/development.md (Release PR section)."
           fi
           for PR_NUMBER in $(jq -r '.[].number' <<< "$RELEASE_PRS"); do
             if [ "$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then

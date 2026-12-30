@@ -12,6 +12,13 @@
 
 It is a Pumpkin plugin (WebAssembly, written in Rust) that bundles the essential RolePlay building blocks: persistent character sheets, formatted RP chat, RolePlay action commands, configurable plant growth delays, automatic planting of dropped seeds, and a wake-up effect on first join of the day.
 
+## Documentation
+
+Detailed documentation is available in multiple pages, in English and French:
+
+- [English documentation](docs/en/index.md)
+- [Documentation française](docs/fr/index.md)
+
 ## Features
 
 ### Character sheets
